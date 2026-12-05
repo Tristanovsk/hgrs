@@ -1,5 +1,8 @@
 """Load and prepare the lookup tables used during atmospheric correction."""
 
+import logging
+import os
+
 import numpy as np
 import xarray as xr
 
@@ -30,6 +33,7 @@ class LUTTables:
         lut_file,
         trans_lut_file,
         abs_gas_file,
+        ipss_file=None,
     ):
         self.lut_file = str(lut_file)
         self.trans_lut_file = str(trans_lut_file)
@@ -48,11 +52,31 @@ class LUTTables:
         self.Ttot_Ed["wl"].attrs["description"] = (
             "wavelength of simulation (nanometer)"
         )
+        if ipss_file is not None and not behavior.PREVIOUS_BEHAVIOR:
+            self._add_ipss_factor(str(ipss_file))
 
         # water vapor transmittance on the fine grid (full_Twv_lut), built on first use; convolved per sensor
         # description and air-mass nodes, see interp_twv
         self._full_Twv_lut = None
         self._convolved_twv = (None, None, None)
+
+    def _add_ipss_factor(self, path):
+        """Add the IPSS factor (curvature of the Earth) to ``aero_lut`` as ``ipss_factor``: see
+        :py:func:`lut_radiance`. A missing file only gives a warning."""
+        if not os.path.isfile(path):
+            logging.warning("IPSS table %s not found: TOA LUT used plane-parallel (no curvature correction)",
+                            path)
+            return
+        fac = xr.open_dataset(path)["ipss_factor"]
+        fac["wl"] = fac["wl"] * 1000
+        for dim in fac.dims:
+            a, b = fac[dim].values, self.aero_lut[dim].values
+            same = a.shape == b.shape and (np.array_equal(a.astype(str), b.astype(str)) if dim == "model"
+                                           else np.allclose(a, b))
+            if not same:
+                raise ValueError(f"IPSS table {path}: grid of {dim} differs from the TOA LUT")
+        self.aero_lut["ipss_factor"] = fac.assign_coords({d: self.aero_lut[d] for d in fac.dims})
+        logging.info("curvature of the Earth: IPSS factor %s", path)
 
     @property
     def full_Twv_lut(self):
@@ -116,3 +140,12 @@ class LUTTables:
         if wavelength_dimension != "wl" and wavelength_dimension in transmittance.coords:
             transmittance = transmittance.drop_vars(wavelength_dimension)
         return transmittance.rename("Twv").to_dataset()
+
+
+def lut_radiance(aero_lut, model):
+    """Normalized TOA radiance ``I`` of the LUT for an aerosol model, times the IPSS factor of the curvature of
+    the Earth when ``aero_lut`` holds it (``ipss_factor``, same grid, no wind dimension)"""
+    lut = aero_lut.sel(model=model)
+    if "ipss_factor" in lut:
+        return lut.I * lut.ipss_factor
+    return lut.I
