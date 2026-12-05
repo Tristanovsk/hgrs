@@ -18,6 +18,12 @@ path:
   toa_lut: 'toa_lut_opac_wind_v3.nc'
   trans_lut: 'transmittance_lut_opac_wind_v3.nc'
   abs_gas_file: 'lut_abs_opt_thickness_normalized.nc'
+  # IPSS factor of the TOA LUT for the curvature of the Earth (Zhai and Hu 2022, table shared with GRS):
+  # I is multiplied by the ratio of the spherical to the plane-parallel single scattering (angles at the
+  # ground). Below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80, 2-11 % at 85 (largest in the
+  # blue); transmittances stay plane-parallel. null: no correction; a missing file: warning, no correction.
+  # Not applied with previous_behavior
+  ipss_lut: 'ipss_factor_opac_v3.nc'
 
 # Zenodo record of the LUTs (dataset shared by GRS and hGRS, https://doi.org/10.5281/zenodo.23394202),
 # used by `hgrs_config --download`
