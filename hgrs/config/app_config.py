@@ -59,7 +59,7 @@ class AppConfig:
 
         When the file is not found under the data root, the same LUT under another name
         (:py:data:`LUT_ALIASES`) is used if it is there, then the LUTs shipped with the package
-        (``hgrs/data/lut``, e.g. the gaseous absorption LUT).
+        (``hgrs/data/lut``), then the tables of ``gasabs`` (e.g. the gaseous absorption LUT).
         """
         path = self.data_root / self.lut_dir / self.lut_files[name]
         if not path.exists():
@@ -69,6 +69,9 @@ class AppConfig:
             packaged = Path(str(files("hgrs").joinpath("data/lut", self.lut_files[name])))
             if packaged.exists():
                 return packaged
+            import gasabs
+            if self.lut_files[name] in gasabs.registry():
+                return Path(str(gasabs.table_file(self.lut_files[name])))
         return path
 
     def check_luts(self):

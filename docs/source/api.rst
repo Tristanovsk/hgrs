@@ -66,14 +66,15 @@ Gaseous transmittance of the terms of the signal (:py:mod:`hgrs.gas_coupling`):
    :nosignatures:
 
    hgrs.gas_coupling.GasTransmittance
-   hgrs.gas_coupling.PathLengthCoupling
-   hgrs.gas_coupling.O2LineByLine
 
 .. autosummary::
    :toctree: generated
    :nosignatures:
 
-   hgrs.gas_coupling.path_length_transmittance
+   hgrs.gas_coupling.resolve_table
+
+The implementation (``TermTransmittance``, ``GasCoupling``, ``O2LineByLine``, ``path_length_transmittance``)
+and the tables are in the package ``gasabs`` since hGRS 2.2.
 
 Configuration
 -------------

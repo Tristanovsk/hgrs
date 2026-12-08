@@ -2,12 +2,14 @@
 
 import numpy as np
 import xarray as xr
+import gasabs
 
 from .config import behavior
 
 from importlib.resources import files
 
-WATER_VAPOR_TRANSMITTANCE_FILE = str(files(__package__)/'data/lut/water_vapor_transmittance.nc')
+# precomputed water vapour transmittance of the former behaviour (table of gasabs since hGRS 2.2)
+WATER_VAPOR_TRANSMITTANCE_FILE = str(gasabs.WATER_VAPOR_TRANSMITTANCE_FILE)
 
 #: air masses and water vapor columns (kg m-2) of the water vapor transmittance table
 TWV_AIR_MASSES = np.array([*np.linspace(2, 6, 41), 6.5, 7.0, 7.5, 8.0, 9, 10, 11, 12, 13, 14, 15, 20, 30])

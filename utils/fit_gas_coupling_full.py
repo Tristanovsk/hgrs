@@ -1,6 +1,6 @@
 '''
 Coefficients of the photon path-length model of hgrs.gas_coupling over 364-2500 nm
-(``hgrs/data/aux/gas_coupling_ppld_full.csv``).
+(``gas_coupling_ppld_fullrange.csv`` of gasabs, written to the sibling gasabs checkout).
 
 The fit is that of radcalnet_oc (``scripts/sos_abs_coupling/fullrange.py``: SOS-ABS coupled simulations, sets
 v2 (684-990 nm) and v3 (364-2500 nm outside 684-990 nm), CKD 5 cm-1 decomposed into exponential sums,
@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'hgrs', 'data', 'aux', 'gas_coupling_ppld_full.csv')
+OUT = os.path.join(HERE, '..', '..', '..', 'vrtc', 'gasabs', 'gasabs', 'data', 'gas_coupling_ppld_fullrange.csv')
 SCRIPTS = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser(
     '~/Dropbox/Dropbox/work/git/vrtc/radcalnet_oc/scripts/sos_abs_coupling')
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 60000

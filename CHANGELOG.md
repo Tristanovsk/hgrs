@@ -6,6 +6,18 @@ All notable changes to hGRS are listed here, most recent first. The format follo
 
 ## [Unreleased]
 
+### Changed
+- Gaseous absorption from the package `gasabs` (>=0.2,<0.3; roadmap 2027, decision of 8 December 2026):
+  `hgrs.gas_coupling.GasTransmittance` is `gasabs.TermTransmittance` (hGRS 2.1.0 transmittances reproduced bit
+  for bit, all O2 models, couplings, tables and terms); the copied code (`PathLengthCoupling`, `O2LineByLine`,
+  `path_length_transmittance`; the last two re-exported from gasabs) and tables (`data/aux/gas_coupling_ppld.csv`,
+  `gas_coupling_ppld_full.csv`, `data/lut/o2_lbl_tau.nc`, `lut_abs_opt_thickness_normalized.nc`,
+  `water_vapor_transmittance.nc`, identical in gasabs) are removed. `gas_coupling_table` accepts a file or the
+  name of a gasabs table (`gas_coupling_ppld.csv`, `gas_coupling_ppld_fullrange.csv`; the former
+  `gas_coupling_ppld_full.csv` maps to the latter, `hgrs.gas_coupling.resolve_table`). The LUTs not found under
+  the data root fall back to the tables of gasabs (gaseous LUT). `utils/fit_gas_coupling_full.py` writes to the
+  gasabs checkout.
+
 ### Added
 - `hgrs_config --download` (`--force` to download again; `hgrs.config.loader.download_luts`): download of the
   missing LUTs from the Zenodo record shared with GRS (`zenodo` section of the configuration, record 23394202,

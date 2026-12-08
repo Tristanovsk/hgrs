@@ -58,7 +58,8 @@ atmospheric_correction:
     # O2 absorption in the O2-B and O2-A bands: lbl_o2b (line by line in the O2-B band, REPTRAN in the
     # O2-A band), lbl (line by line in both) or reptran (see hgrs.gas_coupling.GasTransmittance)
     o2_model: lbl_o2b
-    # table of the coefficients of the photon path-length model (CSV, see hgrs.gas_coupling); null: the table
+    # table of the coefficients of the photon path-length model (CSV file, or the name of a table of gasabs:
+    # gas_coupling_ppld.csv, gas_coupling_ppld_fullrange.csv; see hgrs.gas_coupling); null: the table
     # of the package
     gas_coupling_table: null
     # EnMAP (experimental): correction of the radiometric mismatch of the VNIR and SWIR detectors over dark
