@@ -27,6 +27,7 @@ class AppConfig:
     data_root: Path
     lut_dir: Path = Path("lut")
     lut_files: Mapping[str, str] = field(default_factory=dict)
+    ipss_lut: str | None = None
     atmospheric_correction: AtmosphericCorrectionConfig = field(
         default_factory=AtmosphericCorrectionConfig
     )
@@ -48,6 +49,7 @@ class AppConfig:
             data_root=Path(paths["data_root"]),
             lut_dir=Path(paths.get("lut_dir", ".")),
             lut_files=lut_files,
+            ipss_lut=paths.get("ipss_lut"),
             atmospheric_correction=AtmosphericCorrectionConfig.from_mapping(
                 config.get("atmospheric_correction", {})
             ),
@@ -73,6 +75,12 @@ class AppConfig:
             if self.lut_files[name] in gasabs.registry():
                 return Path(str(gasabs.table_file(self.lut_files[name])))
         return path
+
+    def ipss_lut_path(self) -> Path | None:
+        """Path of the IPSS factor table of the TOA LUT (curvature of the Earth), ``None`` if switched off."""
+        if not self.ipss_lut:
+            return None
+        return self.data_root / self.lut_dir / self.ipss_lut
 
     def check_luts(self):
         """
