@@ -7,7 +7,7 @@ All notable changes to hGRS are listed here, most recent first. The format follo
 ## [Unreleased]
 
 ### Changed
-- Gaseous absorption from the package `gasabs` (>=0.2,<0.3; roadmap 2027, decision of 8 December 2026):
+- Gaseous absorption from the package `gasabs` (>=0.3,<0.4; roadmap 2027, decision of 8 December 2026):
   `hgrs.gas_coupling.GasTransmittance` is `gasabs.TermTransmittance` (hGRS 2.1.0 transmittances reproduced bit
   for bit, all O2 models, couplings, tables and terms); the copied code (`PathLengthCoupling`, `O2LineByLine`,
   `path_length_transmittance`; the last two re-exported from gasabs) and tables (`data/aux/gas_coupling_ppld.csv`,
@@ -16,7 +16,9 @@ All notable changes to hGRS are listed here, most recent first. The format follo
   name of a gasabs table (`gas_coupling_ppld.csv`, `gas_coupling_ppld_fullrange.csv`; the former
   `gas_coupling_ppld_full.csv` maps to the latter, `hgrs.gas_coupling.resolve_table`). The LUTs not found under
   the data root fall back to the tables of gasabs (gaseous LUT). `utils/fit_gas_coupling_full.py` writes to the
-  gasabs checkout.
+  gasabs checkout. gasabs 0.3 (PyPI, 12 December 2026) adds `gasabs.H2OReptran` (water vapour at the REPTRAN
+  representative wavelengths, not used yet by hGRS; the former classes and tables are unchanged, hGRS
+  transmittances identical). Python >= 3.10 (as gasabs).
 
 ### Added
 - Correction of the TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu 2022, JQSRT 282, 108132):

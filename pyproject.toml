@@ -28,10 +28,10 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 keywords = ["PRISMA", "EnMAP", "atmospheric correction", "EO satellite"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 
 dependencies = [
-    "gasabs>=0.2,<0.3",
+    "gasabs>=0.3,<0.4",
     "h5netcdf",
     "netCDF4",
     "h5py",
