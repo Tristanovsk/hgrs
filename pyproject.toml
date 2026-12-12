@@ -31,7 +31,7 @@ keywords = ["PRISMA", "EnMAP", "atmospheric correction", "EO satellite"]
 requires-python = ">=3.10"
 
 dependencies = [
-    "gasabs>=0.3,<0.4",
+    "gasabs>=0.2,<0.4",
     "h5netcdf",
     "netCDF4",
     "h5py",
