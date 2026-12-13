@@ -6,6 +6,13 @@ All notable changes to hGRS are listed here, most recent first. The format follo
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-13
+
+### Changed
+- `gasabs>=0.2,<0.5` (was `<0.4`): gasabs 0.4.0 (13 December 2026) adds the setting `h2o_model` of
+  `gasabs.TermTransmittance`, whose default (`'mean_tau'`) reproduces the transmittances of gasabs 0.3 bit for bit;
+  hGRS does not set it, so its products are identical with gasabs 0.2, 0.3 and 0.4.
+
 ## [2.2.0] - 2026-12-12
 
 ### Added
