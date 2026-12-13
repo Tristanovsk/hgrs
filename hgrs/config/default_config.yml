@@ -12,11 +12,24 @@ path:
   # folder of the look-up tables (LUTs); also set by the environment variable HGRS_DATA_ROOT;
   # null: default folder of the user data, ~/.local/share/hgrs/lut on Linux (see `hgrs_config`)
   data_root: null
-  # LUT file names, in data_root (the files shipped with the package, in hgrs/data/lut, are used
-  # when they are not found in data_root)
-  toa_lut: 'toa_lut_opac_wind_up_v3.nc'
+  # LUT file names, in data_root (download them with `hgrs_config --download`; the files shipped
+  # with the package, in hgrs/data/lut, are used when they are not found in data_root). The TOA LUT
+  # is that of GRS; toa_lut_opac_wind_up_v3.nc, its uncompressed copy, is used if it is the one there
+  toa_lut: 'toa_lut_opac_wind_v3.nc'
   trans_lut: 'transmittance_lut_opac_wind_v3.nc'
   abs_gas_file: 'lut_abs_opt_thickness_normalized.nc'
+  # IPSS factor of the TOA LUT for the curvature of the Earth (Zhai and Hu 2022, table shared with GRS):
+  # I is multiplied by the ratio of the spherical to the plane-parallel single scattering (angles at the
+  # ground). Below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80, 2-11 % at 85 (largest in the
+  # blue); transmittances stay plane-parallel. null: no correction; a missing file: warning, no correction.
+  # Not applied with previous_behavior
+  ipss_lut: 'ipss_factor_opac_v3.nc'
+
+# Zenodo record of the LUTs (dataset shared by GRS and hGRS, https://doi.org/10.5281/zenodo.23394202),
+# used by `hgrs_config --download`
+zenodo:
+  url: 'https://zenodo.org'
+  record: 23394202
 
 atmospheric_correction:
   product:
@@ -51,7 +64,8 @@ atmospheric_correction:
     # O2 absorption in the O2-B and O2-A bands: lbl_o2b (line by line in the O2-B band, REPTRAN in the
     # O2-A band), lbl (line by line in both) or reptran (see hgrs.gas_coupling.GasTransmittance)
     o2_model: lbl_o2b
-    # table of the coefficients of the photon path-length model (CSV, see hgrs.gas_coupling); null: the table
+    # table of the coefficients of the photon path-length model (CSV file, or the name of a table of gasabs:
+    # gas_coupling_ppld.csv, gas_coupling_ppld_fullrange.csv; see hgrs.gas_coupling); null: the table
     # of the package
     gas_coupling_table: null
     # EnMAP (experimental): correction of the radiometric mismatch of the VNIR and SWIR detectors over dark

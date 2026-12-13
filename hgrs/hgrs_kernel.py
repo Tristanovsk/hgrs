@@ -258,7 +258,7 @@ from omnicloudmask import predict_from_array
 
 from . import AuxData
 from .config import behavior
-from .lut_tables import LUTTables
+from .lut_tables import LUTTables, lut_radiance
 from .gas_coupling import GasTransmittance
 from .spectral_sensitivity import SuperGaussian
 from .config import (
@@ -484,6 +484,7 @@ class Product():
             lut_file=lut_file,
             trans_lut_file=trans_lut_file,
             abs_gas_file=abs_gas_file,
+            ipss_file=self.config.ipss_lut_path(),
         )
         self.aero_lut = self.lut_tables.aero_lut
         self.gas_transmittance = GasTransmittance(
@@ -1690,7 +1691,7 @@ class WaterVapor(Solver):
         raa_lut = (180 - prod.raa_mean) % 360
         mu_s = np.cos(np.radians(sza))
         wl = self.wl.values
-        I = (prod.aero_lut.sel(model=prod.aerosol_parameters.aerosol_model).I
+        I = (lut_radiance(prod.aero_lut, prod.aerosol_parameters.aerosol_model)
              .interp(vza=vza, azi=raa_lut, method='linear').interp(sza=sza, method='quadratic').squeeze())
         R = I.interp(aot_ref=aot550, method='linear')
         if behavior.PREVIOUS_BEHAVIOR:
@@ -1981,8 +1982,7 @@ class Aerosol(Solver):
         )
 
         norm_radiance = (
-            self.aero_lut
-            .sel(model=self.aerosol_model).I
+            lut_radiance(self.aero_lut, self.aerosol_model)
             .interp(vza=vza, azi=raa_lut, method='linear')
             .interp(sza=sza, method='quadratic').squeeze()
         )
@@ -2001,7 +2001,7 @@ class Aerosol(Solver):
             # Rayleigh scattering at the surface pressure (the LUTs are computed for 1015.2 hPa): added to the
             # path reflectance of all the aot_ref (aerosol-Rayleigh coupling kept)
             Rray = (
-                self.aero_lut.sel(model=self.aerosol_model).I.sel(aot_ref=0)
+                lut_radiance(self.aero_lut, self.aerosol_model).sel(aot_ref=0)
                 .interp(vza=vza, azi=raa_lut, method='linear')
                 .interp(sza=sza, method='quadratic').squeeze() / np.cos(np.radians(sza))
             )

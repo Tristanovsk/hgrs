@@ -6,6 +6,41 @@ All notable changes to hGRS are listed here, most recent first. The format follo
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-12
+
+### Added
+- Correction of the TOA radiance LUT for the curvature of the Earth (IPSS, Zhai and Hu 2022, JQSRT 282, 108132):
+  the plane-parallel OSOAA radiance `I` is multiplied by the ratio of the spherical to the plane-parallel single
+  scattering, a table on the grid of the TOA LUT shared by GRS and hGRS (`ipss_factor_opac_v3.nc`, angles at the
+  ground, built by RadiativeTransferCode-SOS `python/tools/grs_ipss_table.py` from the atmospheres of the OSOAA
+  runs). Effect on the path radiance: below 1 % up to a solar zenith angle of 75 deg, 1-2.5 % at 80 deg, 2-11 % at
+  85 deg, largest in the blue; transmittances and Ed stay plane-parallel. Configuration: `path: ipss_lut` (`null`: off); without the table file, a warning and the plane-parallel LUT; not applied with `previous_behavior`.
+- `hgrs_config --download` (`--force` to download again; `hgrs.config.loader.download_luts`): download of the
+  missing LUTs from the Zenodo record shared with GRS (`zenodo` section of the configuration, record 23394202,
+  doi:10.5281/zenodo.23394202), checked against the checksum given by Zenodo and written to a `.part` file
+  renamed at the end. The gaseous absorption LUT shipped with the package is left as it is.
+
+### Changed
+- Gaseous absorption from the package `gasabs` (>=0.2,<0.4; roadmap 2027, decision of 8 December 2026):
+  `hgrs.gas_coupling.GasTransmittance` is `gasabs.TermTransmittance` (hGRS 2.1.0 transmittances reproduced bit
+  for bit, all O2 models, couplings, tables and terms); the copied code (`PathLengthCoupling`, `O2LineByLine`,
+  `path_length_transmittance`; the last two re-exported from gasabs) and tables (`data/aux/gas_coupling_ppld.csv`,
+  `gas_coupling_ppld_full.csv`, `data/lut/o2_lbl_tau.nc`, `lut_abs_opt_thickness_normalized.nc`,
+  `water_vapor_transmittance.nc`, identical in gasabs) are removed. `gas_coupling_table` accepts a file or the
+  name of a gasabs table (`gas_coupling_ppld.csv`, `gas_coupling_ppld_fullrange.csv`; the former
+  `gas_coupling_ppld_full.csv` maps to the latter, `hgrs.gas_coupling.resolve_table`). The LUTs not found under
+  the data root fall back to the tables of gasabs (gaseous LUT). `utils/fit_gas_coupling_full.py` writes to the
+  gasabs checkout. gasabs 0.2 and 0.3 are both accepted (0.3, on PyPI since 12 December 2026, adds
+  `gasabs.H2OReptran`, water vapour at the REPTRAN representative wavelengths, not used yet by hGRS; the former
+  classes and tables are unchanged, hGRS transmittances identical), so that hGRS installs with radcalnet_oc 1.3
+  (gasabs<0.3). Python >= 3.10 (as gasabs).
+- Default TOA LUT `toa_lut_opac_wind_v3.nc`, the name of the file published on Zenodo, in place of
+  `toa_lut_opac_wind_up_v3.nc`, which is not published: the same LUT uncompressed (I identical, Ed within
+  2.3e-5), products unchanged. A LUT folder holding only the former name keeps working
+  (`app_config.LUT_ALIASES`, both ways; `old_config.yml` keeps the former name).
+- Installation, configuration and README: LUTs from Zenodo (`hgrs_config --download`) instead of the Google
+  Drive folder.
+
 ## [2.1.0] - 2026-11-21
 
 ### Added

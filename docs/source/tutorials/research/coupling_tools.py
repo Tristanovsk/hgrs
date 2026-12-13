@@ -26,7 +26,7 @@ import radcalnet_oc.kernel as rk
 
 HERE = Path(__file__).resolve().parent
 SOS_DIR = Path(os.environ.get('HGRS_SOS_ABS_DIR', '/data/sos_abs_coupling/v2'))
-HGRS_GAS_FILE = Path(hgrs.__file__).parent / 'data' / 'lut' / 'lut_abs_opt_thickness_normalized.nc'
+HGRS_GAS_FILE = Path(str(__import__('gasabs').GAS_LUT_FILE))  # gaseous LUT of hGRS (in gasabs since hGRS 2.2)
 BANDS_FILE = HERE / 'enmap_lucinda_bands.nc'
 
 # absorption windows sampled by the SOS-ABS v2 set (nm)

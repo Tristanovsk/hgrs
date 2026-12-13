@@ -27,8 +27,7 @@ from hgrs.gas_coupling import GasTransmittance  # noqa: E402
 from common import OUT_DIR  # noqa: E402
 
 warnings.filterwarnings('ignore')
-GAS_LUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'hgrs', 'data', 'lut',
-                       'lut_abs_opt_thickness_normalized.nc')
+GAS_LUT = str(__import__('gasabs').GAS_LUT_FILE)
 W_GRID = np.array([0, 1, 2, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 35, 40, 45, 50, 60.])
 RANGE = (float(sys.argv[1]), float(sys.argv[2])) if len(sys.argv) > 2 else (860., 1000.)
 

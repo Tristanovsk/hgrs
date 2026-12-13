@@ -49,8 +49,8 @@ SUNGLINT = 'cm_iso_mix'
 HGRS_ROOT = Path(__file__).resolve().parents[2]
 GAS_MODELS = {'decoupled': ('decoupled', 'lbl'), 'path_length': ('path_length', 'lbl'),
               'path_length_reptran': ('path_length', 'reptran'),
-              'hgrs_t684': ('hgrs', 'lbl_o2b', HGRS_ROOT / 'hgrs' / 'data' / 'aux' / 'gas_coupling_ppld.csv'),
-              'hgrs_full': ('hgrs', 'lbl_o2b', HGRS_ROOT / 'hgrs' / 'data' / 'aux' / 'gas_coupling_ppld_full.csv')}
+              'hgrs_t684': ('hgrs', 'lbl_o2b', 'gas_coupling_ppld.csv'),  # tables of gasabs
+              'hgrs_full': ('hgrs', 'lbl_o2b', 'gas_coupling_ppld_fullrange.csv')}
 WINDOW = 5
 
 
