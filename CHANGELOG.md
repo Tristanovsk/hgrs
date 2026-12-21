@@ -6,6 +6,14 @@ All notable changes to hGRS are listed here, most recent first. The format follo
 
 ## [Unreleased]
 
+### Changed
+- EnMAP: `product: enmap_detector_offset: vnir_ramp` is the default (was `none`): the SWIR - VNIR offset of the
+  detectors at 990 nm, estimated per scene over water, is added to the VNIR reflectance, ramped linearly from 0 at
+  700 nm. Over dark water the hard non-negativity of the aerosol fit could not be met at 865 nm, and the AOT stopped
+  at its 0.002 bound on 31 of 64 AERONET-OC matchups. Validation (64 matchups, hGRS 7e9cea3, AOT550 against
+  AERONET-OC): bias -0.075 -> -0.021, RMSD 0.105 -> 0.053, r 0.71 -> 0.83; MAPD of Rrs at 490-667 nm 3 to 5 times
+  lower, but Rrs at 412-443 nm comes out 2-3e-3 too low. PRISMA products are unchanged; `previous_behavior` keeps `none`.
+
 ## [2.2.1] - 2026-12-13
 
 ### Changed

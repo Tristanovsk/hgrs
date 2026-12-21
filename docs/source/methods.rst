@@ -118,8 +118,8 @@ EnMAP detector offset
 The VNIR and SWIR detectors of EnMAP overlap between about 900 and 990 nm. Over dark water, the SWIR detector
 reads 4e-3 to 1.3e-2 more than the VNIR one at the same wavelength (one scene per AERONET-OC site, L1C
 processors V010502 and V010506), while the two agree to a few percent over land: an additive difference at low
-signal, not a gain difference. The setting ``product: enmap_detector_offset`` (experimental, ``none`` by default)
-corrects it (:py:func:`hgrs.drivers.enmap.detector_offset`). The offset
+signal, not a gain difference. The setting ``product: enmap_detector_offset`` (``vnir_ramp`` by default; ``none`` up
+to 2.2.1, and with ``previous_behavior``) corrects it (:py:func:`hgrs.drivers.enmap.detector_offset`). The offset
 
 .. math::
 

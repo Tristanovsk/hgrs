@@ -63,7 +63,7 @@ class ProductCorrectionConfig:
     # scene over water at 990 nm (detector overlap): 'none', 'swir_ramp' (offset subtracted from the SWIR,
     # tapered linearly to 0 at 2200 nm) or 'vnir_ramp' (offset added to the VNIR, ramped linearly from 0 at
     # 700 nm), see hgrs.drivers.enmap.detector_offset
-    enmap_detector_offset: str = "none"
+    enmap_detector_offset: str = "vnir_ramp"
     # solar spectrum converting the L1 radiance into reflectance (hgrs.auxdata.SOLAR_SPECTRA): 'tsis',
     # 'thuillier2003', 'thuillier' (ATLAS3), 'gueymard' or 'kurucz'; see hgrs.drivers.base.L1Driver
     solar_spectrum: str = "tsis"
