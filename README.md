@@ -116,8 +116,8 @@ The defaults are those of version 2.1.0; the former behaviour (version 1.2.0) is
 - `aerosol: prior: cams`, `nonnegativity: soft` (experimental): soft non-negativity constraint and prior on the
   CAMS AOT, for dark waters where the hard constraint cannot be met;
 - `water_vapor: prior: cams` (experimental): prior on the CAMS water vapour column;
-- `product: enmap_detector_offset: vnir_ramp` (experimental): correction of the radiometric mismatch of the
-  EnMAP VNIR and SWIR detectors over dark water;
+- `product: enmap_detector_offset: vnir_ramp` (default), `swir_ramp` or `none`: correction of the radiometric
+  mismatch of the EnMAP VNIR and SWIR detectors over dark water;
 - `product: solar_spectrum`: TSIS-1 (default), Thuillier (2003) and others.
 
 ## Validation
