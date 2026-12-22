@@ -2,7 +2,7 @@
 
 Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit. Gas physics comes from gasabs 0.4.1
 (403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
-processed.
+processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
 
 Sources read:
 
@@ -160,6 +160,10 @@ Band absorption (%), direct beam, kappa = 1 for CO2/O4/O2 *(audit)*:
 - The ppld coefficients were fitted with mean tau (`terms.py:72`): check the windows again against SOS-ABS after the
   switch.
 - Validate the TCWV against AERONET with both models.
+
+**Validation (p2, section 6):** with `representative`, the TCWV is 1.56 times higher than with mean_tau and biased
+**high** against AERONET (+9.4 kg m-2), while mean_tau is within 5 %. Over the 931-1060 nm fit window the model alone
+accounts for x1.36, not the x1.19 of the 940 nm proxy above. Not adopted; see section 6.
 
 ### H3 - Outside 684-990 nm the path reflectance keeps the direct-beam absorption (default table), in the aerosol fit bands too [approximation, MEDIUM-HIGH]
 
@@ -414,7 +418,7 @@ only when convolving F0 itself.
 - REPTRAN against CKD/line-by-line outside 684-990 nm for H2O: the radcalnet_oc tables were not opened; GRS audit G3
   reports 25-40 % at 720/900/2150 nm, the same sign as H2.
 - PRISMA band list at the VNIR/SWIR overlap and the PRISMA VNIR smile.
-- No end-to-end run, so the Rrs impacts above are estimates. The AOT response to H1/H3 needs a sensitivity run on a
+- No end-to-end run, so the Rrs impacts above are estimates. *Since done for EnMAP against AERONET-OC: section 6.* The AOT response to H1/H3 needs a sensitivity run on a
   cached scene (Lucinda and Brasil EnMAP scenes of the notebooks) with:
   - (a) kappa = 1;
   - (b) the fullrange table;
@@ -428,3 +432,92 @@ only when convolving F0 itself.
 2. H2 (`h2o_model` setting, `Twv` built with the same model), with a TCWV check against AERONET.
 3. H5 for PRISMA (per-column transmittance) and H4 (O2-A flag or shift fit).
 4. Small items: H6-H13.
+
+## 6. Validation against AERONET-OC (run p2, 2026-12-22)
+
+Run p2 tested fixes (a)-(d) of section 4 end to end on the EnMAP AERONET-OC matchups.
+
+**Setup:**
+
+- Code: hGRS b70f7c4 (branch `feature/h2o-model-setting`, on top of the vnir_ramp default 4d0153e), which adds the
+  setting `product: h2o_model` (`mean_tau` by default; `representative` builds the `Twv` table of the water vapour fit
+  with the same gasabs model as the correction); gasabs 0.4.1 (403a717); aeronet_oc_db 91c4633. All pinned worktrees.
+- Versions, each on 106 matchups (103 processed; the same 3 EnMAP inputs cannot be read in every version, as in p1):
+  - `p2_base`: defaults (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau). It reproduces p1_vnir_ramp exactly.
+  - `p2_kappa1`: kappa = 1 (H1).
+  - `p2_fullrange`: `gas_coupling_ppld_fullrange.csv` (H1 + H3).
+  - `p2_h2o_rep`: `h2o_model: representative` (H2).
+  - `p2_all`: all three.
+- Statistics on the 61 matchups that pass the QC of `compare.py` (same set for all versions); in situ Rrs fQ.
+- Configs, scripts and outputs: `/data/satellite/enmap/hgrs_validation` (`configs/p2_*.yml`, `README_p2.txt`,
+  `compare_p2/`).
+
+**Retrieved parameters:**
+
+| version | AOT550 bias | AOT550 RMSD | AOT550 r | TCWV bias (kg m-2) | TCWV RMSD | TCWV r | TCWV slope |
+|---|---|---|---|---|---|---|---|
+| p2_base | -0.019 | 0.053 | 0.819 | -0.71 | 9.8 | 0.75 | 0.86 |
+| p2_kappa1 | -0.020 | 0.053 | 0.820 | -1.70 | 9.8 | 0.70 | 0.73 |
+| p2_fullrange | -0.021 | 0.053 | 0.819 | -2.51 | 11.3 | 0.64 | 0.71 |
+| p2_h2o_rep | -0.019 | 0.051 | 0.834 | +9.35 | 13.9 | 0.86 | 1.20 |
+| p2_all | -0.018 | 0.050 | 0.833 | +6.38 | 12.7 | 0.85 | 1.17 |
+
+**Rrs:** RMSD changes by at most 5e-5 sr-1 and r by at most 0.007 in every band, for every version. The biases (sr-1):
+
+| nm | p2_base | p2_kappa1 | p2_fullrange | p2_h2o_rep | p2_all |
+|---|---|---|---|---|---|
+| 412 | -0.00087 | -0.00089 | -0.00092 | -0.00091 | -0.00098 |
+| 443 | -0.00167 | -0.00154 | -0.00151 | -0.00188 | -0.00178 |
+| 490 | +0.00111 | +0.00120 | +0.00130 | +0.00081 | +0.00098 |
+| 560 | +0.00082 | +0.00084 | +0.00089 | +0.00081 | +0.00079 |
+| 620 | -0.00012 | +0.00004 | +0.00006 | -0.00015 | -0.00003 |
+| 667 | -0.00019 | -0.00015 | -0.00011 | -0.00018 | -0.00018 |
+| 779 | +0.00021 | +0.00021 | +0.00017 | +0.00018 | +0.00017 |
+| 865 | +0.00039 | +0.00039 | +0.00036 | +0.00038 | +0.00037 |
+
+- MAPD: kappa1 and fullrange are 1-4 points worse at 412-620 nm. fullrange and all are 8-20 points better at
+  779-865 nm.
+- Median residual band depth at the station (sr-1):
+
+| band (nm) | p2_base | p2_kappa1 | p2_fullrange | p2_h2o_rep | p2_all |
+|---|---|---|---|---|---|
+| 687 (O2-B) | -7.6e-5 | -5.9e-5 | -4.3e-5 | -2.3e-4 | -2.3e-4 |
+| 720.5 (H2O) | -1.5e-4 | -2.5e-4 | -2.8e-4 | -3.9e-5 | -1.4e-4 |
+| 763.7 (O2-A) | +2.5e-4 | +2.5e-4 | +2.5e-4 | +2.5e-4 | +2.1e-4 |
+| 816.6 (H2O) | +5.1e-4 | +3.7e-4 | +3.7e-4 | +6.5e-4 | +5.1e-4 |
+| 1268 (O2) | +5.9e-4 | +9.8e-4 | +9.7e-4 | +5.9e-4 | +9.5e-4 |
+
+**Reading:**
+
+- **H1 / H3 (kappa = 1, fullrange table):** the inconsistency is real in the code, but correcting it this way does not
+  improve the products.
+  - Rrs rises by 1-2e-4 sr-1 at 443-620 nm, which helps where the bias is negative (443, 620) and hurts where it is
+    positive (490-560).
+  - The TCWV gets worse: bias -0.7 -> -1.7 (kappa1) and -2.5 kg m-2 (fullrange), r 0.75 -> 0.70 and 0.64. fullrange
+    reproduces the phase-0 result (-0.8 -> -2.5, r 0.74 -> 0.63).
+  - The O2 1268 nm residual grows from 5.9e-4 to 9.7e-4 sr-1.
+  - A fix would need gas-specific coupling outside the windows, with the 900-990 nm part of the default table kept.
+- **H2 (representative H2O):** the TCWV goes from 0.95 to 1.56 times AERONET (median ratio of the retrievals 1.56,
+  p10-p90 0.96-2.05), with a better correlation (r 0.75 -> 0.86) and a slightly better AOT.
+  - Not a wiring bug. Synthetic spectra over the fit window (931-1060 nm, EnMAP-like bands, linear surface,
+    direct-beam fit) give x1.36 from the model alone, at air masses 2.2 and 3.0. The coupled path term of the real
+    fit adds the rest. At 940 nm alone the factor is 1.18-1.25 (10-20 kg m-2).
+  - The representative transmittance is the more correct use of REPTRAN. Yet mean_tau, which should then be about
+    27 % low, agrees with AERONET within 5 %. So either a compensating error exists elsewhere (spectral calibration,
+    band response, coupling, REPTRAN H2O absorption itself), or the representative table is off.
+  - Next: check H2O absorption over 931-1060 nm against line by line (HITRAN) or the SOS-ABS CKD, for both models.
+- **Blue Rrs:** the -1.7e-3 sr-1 bias at 443 nm is not explained by any of these fixes.
+- **Decision:** none of the fixes is adopted; the defaults stay (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau).
+
+**Related check, NO2 (2026-12-21):** hGRS applies the direct-beam transmittance of the total CAMS NO2 column to the
+whole signal. The SOS-ABS NO2 runs behind gasabs 0.5.0 `NO2Coupling` (branch `feature/no2-coupling`, 51de7af) show that
+this makes rho_w too **high**: +1.4-2.7e-3 at 412 nm and +0.8-1.4e-3 at 443 nm per 1e16 molec cm-2 of tropospheric NO2
+in 0-1 km (maritime aerosol, SZA 20-55; urban up to 3.8e-3; up to 1.9e-2 at SZA 70). With `NO2Coupling` the error drops
+to 1-2e-5.
+
+- At the matchups, the CAMS tropospheric excess above 3e15 molec cm-2 is largest at Kemigawa_Offshore (median 1.9e16),
+  then Thornton_C-power, Chesapeake_Bay and AAOT (2.5-4e15, AAOT up to 1.15e16).
+- Implied bias at 412 nm: about +1.1-1.5e-3 sr-1 in Rrs at Kemigawa and about +2e-4 sr-1 at the US and AAOT sites.
+- So NO2 cannot explain the low blue Rrs: fixing it lowers the blue further.
+- The gasabs NO2 optical thickness is 4-8 % below the SOS-ABS CKD (Bogumil cross sections) at 380-510 nm, a minor
+  effect.
