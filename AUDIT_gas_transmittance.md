@@ -165,6 +165,10 @@ Band absorption (%), direct beam, kappa = 1 for CO2/O4/O2 *(audit)*:
 **high** against AERONET (+9.4 kg m-2), while mean_tau is within 5 %. Over the 931-1060 nm fit window the model alone
 accounts for x1.36, not the x1.19 of the 940 nm proxy above. Not adopted; see section 6.
 
+**Line-by-line check (section 7):** against HITRAN line by line, the representative model is right and mean_tau is
+not: from line-by-line spectra, mean_tau retrieves 0.68 times the true column and representative 0.93. The good
+mean_tau result against AERONET hides a second, positive TCWV error over turbid water.
+
 ### H3 - Outside 684-990 nm the path reflectance keeps the direct-beam absorption (default table), in the aerosol fit bands too [approximation, MEDIUM-HIGH]
 
 **Evidence:**
@@ -507,7 +511,7 @@ Run p2 tested fixes (a)-(d) of section 4 end to end on the EnMAP AERONET-OC matc
     band response, coupling, REPTRAN H2O absorption itself), or the representative table is off.
   - Next: check H2O absorption over 931-1060 nm against line by line (HITRAN) or the SOS-ABS CKD, for both models.
 - **Blue Rrs:** the -1.7e-3 sr-1 bias at 443 nm is not explained by any of these fixes.
-- **Decision:** none of the fixes is adopted; the defaults stay (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau).
+- **Decision:** none of the fixes is adopted; the defaults stay (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau). Section 7 revises the H2 part of this reading.
 
 **Related check, NO2 (2026-12-21):** hGRS applies the direct-beam transmittance of the total CAMS NO2 column to the
 whole signal. The SOS-ABS NO2 runs behind gasabs 0.5.0 `NO2Coupling` (branch `feature/no2-coupling`, 51de7af) show that
@@ -521,3 +525,78 @@ to 1-2e-5.
 - So NO2 cannot explain the low blue Rrs: fixing it lowers the blue further.
 - The gasabs NO2 optical thickness is 4-8 % below the SOS-ABS CKD (Bogumil cross sections) at 380-510 nm, a minor
   effect.
+
+## 7. H2O absorption against line by line, 931-1060 nm (2026-12-23)
+
+The p2 result left open which H2O absorption is right. H2OReptran was checked against libRadtran uvspec with
+REPTRAN (gasabs tests), which uses the same data, so it is not an independent reference. This section builds one from
+HITRAN.
+
+**Reference:** `validation/gas_audit/h2o_lbl_tau.py`, the method of gasabs `make_o2_lbl_lut.py`:
+
+- HITRAN lines of all the H2O isotopologues, 909-1081 nm (32 210 lines over 9350-10800 cm-1), fetched with HAPI;
+- Voigt profiles with air and self broadening, wings of 25 cm-1, step 0.005 cm-1, vacuum wavenumbers;
+- AFGL US standard profile, 0-25 km in 25 layers, scaled to 20 kg m-2;
+- no continuum; self broadening computed at 20 kg m-2, then the optical thickness scaled linearly with the column.
+
+`validation/gas_audit/h2o_lbl_compare.py` averages exp(-m tau) in the cells of the gaseous LUT and convolves with
+EnMAP-like Gaussian bands (931-1061 nm every 10 nm, FWHM 11 nm). It then fits line-by-line spectra with each model,
+`Twv(W) (a wl + b)` over 931-1061 nm, as the direct-beam fit of hGRS (without the coupled path term).
+
+**Band transmittance:** absorbed fraction of each model divided by line by line, W = 20 kg m-2, air mass 2.2:
+
+| band (nm) | 931 | 941 | 951 | 961 | 971 | 981 | 991 | 1001-1031 |
+|---|---|---|---|---|---|---|---|---|
+| mean_tau | 1.10 | 1.09 | 1.10 | 1.16 | 1.19 | 1.19 | 1.07 | 0.90-0.96 |
+| representative | 1.02 | 1.04 | 1.02 | 1.00 | 1.00 | 0.98 | 0.94 | 0.88-0.95 |
+
+Beyond 1001 nm the absorption is weak (T > 0.98) and both models absorb less than line by line.
+
+**Column retrieved from line-by-line spectra (retrieved / true):**
+
+| true W (kg m-2) | 5 | 10 | 15 | 20 | 30 | 40 |
+|---|---|---|---|---|---|---|
+| mean_tau | 0.75 | 0.70 | 0.69 | **0.68** | 0.67 | 0.66 |
+| representative | 0.99 | 0.96 | 0.94 | **0.93** | 0.90 | 0.89 |
+
+- Air mass 3.0 gives the same within 0.01.
+- Shifting the line-by-line wavelengths by -0.27 nm (air instead of vacuum) changes the ratios by 0.005 or less.
+- The ratio of the two models, 0.93 / 0.68 = 1.37, matches the x1.36 of the synthetic test of section 6.
+
+**The AERONET-OC matchups split the same way by site** (p2, median ratio to AERONET):
+
+| site | n | representative | mean_tau |
+|---|---|---|---|
+| MVCO | 6 | 1.07 | 0.68 |
+| Kemigawa_Offshore | 2 | 0.94 | 0.57 |
+| Thornton_C-power | 1 | 1.05 | 0.68 |
+| Chesapeake_Bay | 17 | 1.41 | 1.07 |
+| AAOT | 18 | 1.63 | 0.91 |
+| Bahia_Blanca | 5 | 1.90 | 1.52 |
+| RdP-EsNM | 3 | 4.14 | 4.77 |
+
+- At the clear-water sites the representative model agrees with AERONET, and mean_tau is low by about the 32 % that
+  line by line predicts.
+- At the turbid sites both models are too high.
+- Over all the matchups, the excess (representative / AERONET) correlates with Rrs(865) (r = 0.39), not with the
+  column (r = -0.30) or the AOT (r = -0.19).
+
+**Reading:**
+
+- H2 holds: mean_tau absorbs 9-19 % too much in the 931-981 nm bands, and the TCWV it retrieves is about 32 % low.
+- Its agreement with AERONET (within 5 %) was a compensation: its -32 % offsets a positive error of the retrieval that
+  grows with the water brightness.
+- Hypothesis for that error, not tested: liquid water absorbs strongly around 970-1000 nm. Over bright, turbid
+  water, the water-leaving signal has a dip there that the linear surface term `a wl + b` cannot follow, and the fit
+  takes it for water vapour.
+- Next:
+  - test a surface term with liquid-water absorption, or a narrower fit window, on the turbid sites;
+  - then switch to `h2o_model: representative`. The switch alone would make the TCWV too high over turbid water.
+
+**Limits:**
+
+- No water-vapour continuum. It is smooth and small at 940 nm (tau about 0.01 at 20 kg m-2), and the linear surface
+  term mostly takes it up.
+- Gaussian bands, not the EnMAP spectral responses.
+- Direct-beam fit only, without the coupled path term of the hGRS fit.
+- The line-by-line table (`h2o_lbl_tau.nc`, 5.6 MB) is not committed; `h2o_lbl_tau.py` rebuilds it in about 7 min.
