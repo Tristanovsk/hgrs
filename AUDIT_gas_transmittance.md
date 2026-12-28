@@ -4,8 +4,9 @@ Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit.
 (403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
 processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
 Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
-vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), and section 10
-checks the coupled water-vapour transmittances against SOS-ABS (2026-12-28).
+vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), section 10
+checks the coupled water-vapour transmittances against SOS-ABS, and section 11 the EnMAP band responses of the
+water vapour fit (2026-12-28).
 
 Sources read:
 
@@ -251,7 +252,8 @@ table *(audit)*:
 
 Sensor smile:
 
-- EnMAP: -0.11 to +0.27 nm across the swath at O2-A (closure note), i.e. +-1-3 % at 760-765 nm.
+- EnMAP: -0.11 to +0.27 nm across the swath at O2-A (closure note), i.e. +-1-3 % at 760-765 nm. In the water vapour
+  fit (SWIR, 931-1060 nm): -0.27 to +0.28 nm, i.e. about +-7 % in TCWV across the swath (section 11).
 - PRISMA SWIR: smile range 5.6-7.7 nm across track (`swir_sensor_bands.csv` of the SOS repo, from the L1 Cw matrices),
   i.e. **+-3 nm**. That gives across-track errors of ~5-10 % at 1100/1300/2010-2060 nm and ~2 % at 2300 nm, and
   striping in the SWIR Rrs and the glint correction.
@@ -809,7 +811,8 @@ This section checks the coupling itself against SOS-ABS.
 - Candidates left, not tested:
   - 990-1060 nm, outside the SOS-ABS range and the ppld windows: the path term keeps the direct-beam transmittance
     there, which over-absorbs, so W would come out low, not high. A small effect (T > 0.98).
-  - The EnMAP band centres and responses (Gaussian bands everywhere in sections 7-10).
+  - The EnMAP band centres and responses (Gaussian bands everywhere in sections 7-10). *Checked in section 11: not
+    the cause.*
   - The AERONET TCWV itself.
   - The path reflectance of hGRS (aerosol model, `k R_path`) and the AOT retrieved before the water vapour.
 
@@ -819,3 +822,72 @@ This section checks the coupling itself against SOS-ABS.
 - One aerosol model, one H2O profile, a rough surface at 5 m/s; the glint stays in R0 (glint angle > 30 deg).
 - Synthetic spectra built with the gasabs absorption: the test checks the coupling, not the absorption model.
 - The outputs (`check2_<model>.csv`) are not committed. The script rebuilds them in about 3 min per model.
+
+## 11. EnMAP band responses in the water vapour fit (2026-12-28)
+
+Section 10 leaves the band centres and responses among the candidates for the x1.2-1.3 of `representative`. This
+section tests them, offline, on the station spectra.
+
+**Bands of the fit:**
+
+- The 931-1060 nm window holds SWIR bands only: 13 bands from 931.2 to 1059.4 nm, about 10 nm apart, FWHM 9.6-10.9 nm.
+  The VNIR ramp and the VNIR/SWIR overlap (975-990 nm) do not enter the fit.
+- hGRS uses Gaussian bands at the scene centre wavelength and FWHM of the metadata (H5).
+- Smile: the L1C metadata gives a polynomial per band over the detector columns (`smileCorrection`, "applied=no").
+  For the fit bands it ranges from -0.27 to +0.28 nm across the swath, the same for all of them (checked on
+  products of 2022-2025).
+- The nominal centres differ by 0.3 nm between products: first band at 931.2 nm (42 of the 60 matchups) or 931.5 nm
+  (18), i.e. two spectral calibrations.
+
+**Method:** `validation/gas_audit/wv_srf_test.py`: the fit of section 8 (60 matchups, path `c wl^-n` free,
+non-negative surface), with the band responses changed in the transmittance model:
+
+- a common shift of the band centres, -1 to +1 nm;
+- the FWHM times 0.9 and 1.1;
+- a shift fitted together with W (-2 to +2 nm).
+
+**Sensitivity (representative):**
+
+| bands | W / W(nominal) | TCWV / AERONET (median) |
+|---|---|---|
+| shift -1 nm | 0.78 | 0.88 |
+| shift -0.5 nm | 0.87 | 1.02 |
+| shift -0.25 nm | 0.94 | 1.16 |
+| nominal | 1.00 | 1.27 |
+| shift +0.25 nm | 1.06 | 1.37 |
+| shift +0.5 nm | 1.13 | 1.42 |
+| FWHM x 0.9 | 1.02 | 1.33 |
+| FWHM x 1.1 | 0.97 | 1.19 |
+
+mean_tau gives the same sensitivity (W / W(nominal) 0.79-1.26 for -1 to +1 nm).
+
+**Shift fitted with W:**
+
+| calibration (first band) | n | representative: shift (nm) | mean_tau: shift (nm) |
+|---|---|---|---|
+| 931.2 nm | 42 | +0.01 | -0.26 |
+| 931.5 nm | 18 | -0.30 | -0.55 |
+| all | 60 | -0.12 (p25 -0.37, p75 +0.16) | -0.29 |
+
+- With the free shift, the TCWV ratio stays at 1.32 (representative), and the fit residual drops by only 3 %.
+- RdP-EsNM and Lake_Okeechobee reach the bound (-2 nm): at the brightest sites the shift is not constrained.
+
+**Reading:**
+
+- W rises by about 6 % per +0.25 nm of shift. The smile (+-0.27 nm) gives at most about +-7 % in W from one edge of
+  the swath to the other: an across-track spread, not a bias.
+- Closing the x1.27 would need all the centres 0.5 nm below the metadata, twice the smile.
+- The station spectra recover the calibration change: on the older products (931.5 nm) the fitted shift is -0.30 nm,
+  the size of the update; on the current ones (931.2 nm) it is +0.01 nm. The current centres are right within about
+  0.1 nm, so they do not explain the excess.
+- With mean_tau, the current products need -0.26 nm; with representative they need none. The shift takes up part of
+  the absorption-model error, and this is one more sign that the representative model is right (section 7).
+- The FWHM matters less: +-10 % changes W by -3 to +2 %.
+- Candidates left: the AERONET TCWV itself, and the path reflectance and AOT of hGRS retrieved before the water vapour.
+
+**Limits:**
+
+- Gaussian responses: the metadata gives the centre and FWHM only, not the response shape.
+- Offline fit with a free path shape, as in section 8.
+- The two calibrations cover different sites, so their TCWV ratios (1.30 and 1.15) cannot be compared directly.
+- The outputs (`srf_<model>.csv`) are not committed. The script rebuilds them in about 3 min per model.
