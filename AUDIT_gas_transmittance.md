@@ -3,6 +3,8 @@
 Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit. Gas physics comes from gasabs 0.4.1
 (403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
 processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
+Section 7 checks the H2O absorption against HITRAN line by line, and section 8 tests the surface term of the water
+vapour fit (2026-12-23).
 
 Sources read:
 
@@ -167,7 +169,8 @@ accounts for x1.36, not the x1.19 of the 940 nm proxy above. Not adopted; see se
 
 **Line-by-line check (section 7):** against HITRAN line by line, the representative model is right and mean_tau is
 not: from line-by-line spectra, mean_tau retrieves 0.68 times the true column and representative 0.93. The good
-mean_tau result against AERONET hides a second, positive TCWV error over turbid water.
+mean_tau result against AERONET hides a second, positive TCWV error over turbid water. Section 8 traces that error mostly to
+the free linear surface term of the fit.
 
 ### H3 - Outside 684-990 nm the path reflectance keeps the direct-beam absorption (default table), in the aerosol fit bands too [approximation, MEDIUM-HIGH]
 
@@ -590,7 +593,8 @@ Beyond 1001 nm the absorption is weak (T > 0.98) and both models absorb less tha
   water, the water-leaving signal has a dip there that the linear surface term `a wl + b` cannot follow, and the fit
   takes it for water vapour.
 - Next:
-  - test a surface term with liquid-water absorption, or a narrower fit window, on the turbid sites;
+  - test a surface term with liquid-water absorption, or a narrower fit window, on the turbid sites (done: section 8;
+    the non-negative surface matters more than liquid water);
   - then switch to `h2o_model: representative`. The switch alone would make the TCWV too high over turbid water.
 
 **Limits:**
@@ -600,3 +604,81 @@ Beyond 1001 nm the absorption is weak (T > 0.98) and both models absorb less tha
 - Gaussian bands, not the EnMAP spectral responses.
 - Direct-beam fit only, without the coupled path term of the hGRS fit.
 - The line-by-line table (`h2o_lbl_tau.nc`, 5.6 MB) is not committed; `h2o_lbl_tau.py` rebuilds it in about 7 min.
+
+## 8. Surface term of the water vapour fit, turbid sites (2026-12-23)
+
+Section 7 left a positive TCWV error over turbid water, which grows with the water brightness. This section tests
+whether the surface term of the fit causes it. The test is offline: the fit was rerun outside hGRS on the station TOA
+spectra.
+
+**Setup:** `validation/gas_audit/wv_surface_test.py`:
+
+- EnMAP TOA spectra at the stations (`closure/ENMAP01*.nc` of the AERONET-OC validation). The matchups kept are the 60
+  that have an AERONET TCWV and a TOA standard deviation at 865 nm below 15 %.
+- Model fitted over 931-1060 nm: `T_atm(W) c wl^-n + T_w(W) s(wl)`, divided by the direct transmittance of the other
+  gases. The transmittances come from `hgrs.gas_coupling.GasTransmittance` (hGRS b70f7c4, kappa 0.35, `path_length`)
+  and are convolved with Gaussian bands at the product FWHM.
+- Path reflectance `c wl^-n` with c and n free. hGRS instead uses `k R_path` from the LUT, so the `linear` column is
+  not the p2 result.
+- Surface terms `s`:
+  - `linear`: `a wl + b`, as in hGRS by default;
+  - `lin_nonneg`: the line between its values at the two ends of the window, both >= 0, as in hGRS
+    `water_vapor: surface: non_negative`;
+  - `flat`: a constant >= 0;
+  - `water`: `A / (a_w + c)`, with A and c >= 0. Here a_w is the pure-water absorption of Roettgers et al. (20 C),
+    averaged in the bands. It is the turbid-water NIR shape, Rrs ~ bb / a with bb flat;
+  - `water_g`: `g + A / (a_w + c)`, which adds a flat glint or foam term.
+
+**TCWV against AERONET (60 matchups):**
+
+| surface term | representative: median ratio [p25, p75] | RMSD (kg m-2) | r | mean_tau: median ratio [p25, p75] | RMSD | r |
+|---|---|---|---|---|---|---|
+| linear | 1.98 [1.57, 3.10] | 23.8 | 0.60 | 1.59 [0.98, 3.10] | 20.1 | 0.46 |
+| lin_nonneg | 1.27 [0.97, 1.53] | 10.3 | 0.93 | 0.78 [0.63, 1.01] | 5.8 | 0.92 |
+| flat | 1.23 [0.88, 1.49] | 8.4 | 0.93 | 0.73 [0.63, 0.95] | 6.1 | 0.90 |
+| water | 1.30 [0.95, 1.59] | 11.5 | 0.89 | 0.93 [0.71, 1.22] | 7.0 | 0.90 |
+| water_g | 1.25 [0.98, 1.49] | 7.8 | 0.94 | 0.79 [0.63, 0.95] | 5.7 | 0.90 |
+
+The median fit residual is 1.0-1.4e-4 for all the terms, so the TOA data cannot tell them apart.
+
+**By site (representative, median ratio to AERONET, sorted by TOA reflectance at 865 nm):**
+
+| site | n | rho865 | linear | lin_nonneg | flat | water | water_g |
+|---|---|---|---|---|---|---|---|
+| Kemigawa_Offshore | 3 | 0.012 | 3.07 | 1.07 | 1.22 | 1.30 | 1.19 |
+| MVCO | 9 | 0.013 | 2.07 | 0.83 | 1.31 | 1.35 | 1.31 |
+| Banana_River | 4 | 0.013 | 2.43 | 1.50 | 1.25 | 1.25 | 1.30 |
+| Bahia_Blanca | 10 | 0.014 | 2.64 | 1.08 | 0.89 | 0.91 | 0.91 |
+| Chesapeake_Bay | 19 | 0.015 | 1.66 | 1.43 | 1.29 | 1.40 | 1.38 |
+| AAOT | 9 | 0.020 | 1.79 | 1.22 | 1.25 | 1.32 | 1.32 |
+| RdP-EsNM | 3 | 0.027 | 6.79 | 0.63 | 0.32 | 0.87 | 0.87 |
+| South_Greenbay | 2 | 0.031 | 1.93 | 1.33 | 1.26 | 1.26 | 1.26 |
+| Lake_Okeechobee | 1 | 0.031 | 6.83 | 0.24 | 0.00 | 0.71 | 0.71 |
+
+**Reading:**
+
+- **The free linear term causes most of the error.** With the linear term, the slope is free to go negative across
+  the window. The fit then trades surface slope for water vapour, and the TCWV is 2-7 times AERONET. Making the surface
+  non-negative (or flat) halves the ratio and raises r from 0.60 to 0.93. The p2 fit, with `k R_path` fixed in shape,
+  is less extreme (1.56 with representative) but has the same weakness.
+- **Liquid-water absorption matters only at the brightest sites.** `water` and `water_g` change the result clearly
+  only at RdP-EsNM and Lake_Okeechobee, where `flat` and `lin_nonneg` fall to 0-0.6 times AERONET. Elsewhere they
+  are within about 0.1 of `flat`. So the hypothesis of section 7 is a second-order effect.
+- **With mean_tau, a constrained surface makes the TCWV low:** 0.73-0.79 times AERONET, about the 0.68 that line by
+  line predicts (section 7). `water` gives 0.93 only through its extra freedom. This supports section 7: mean_tau's
+  agreement in p2 was a compensation by the linear term.
+- **With representative, about x1.25 remains** with every constrained term, also at the clear sites (MVCO 1.31,
+  Kemigawa 1.19 with `water_g`). The likely cause is the coupling: the ppld coefficients of `gas_coupling_ppld.csv`
+  were fitted with mean_tau (H2), so the `T_atm` of the path term is not consistent with the representative `T_w`.
+  The free path shape `c wl^-n` may also take up part of the absorption.
+- **Next:**
+  - run p3 in hGRS: `p3_rep_nonneg` (`h2o_model: representative`, `water_vapor: surface: non_negative`) and the
+    control `p3_nonneg` (mean_tau, non_negative). It is launched and waits for the archive jobs on /data;
+  - refit the ppld coefficients with the representative model, then check the remaining x1.25.
+
+**Limits:**
+
+- Offline fit, with a free path shape. The `k R_path` path term and the bounds of hGRS are not used.
+- Gaussian bands, as in section 7.
+- 60 matchups. The turbid sites with the largest effect (RdP-EsNM, Lake_Okeechobee) have 1-3 matchups each.
+- The outputs (`wv_surface_<model>.csv`) are not committed. The script rebuilds them in about 6 min per model.
