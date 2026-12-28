@@ -3,8 +3,8 @@
 Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit. Gas physics comes from gasabs 0.4.1
 (403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
 processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
-Section 7 checks the H2O absorption against HITRAN line by line, and section 8 tests the surface term of the water
-vapour fit (2026-12-23).
+Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
+vapour fit (2026-12-23), and section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28).
 
 Sources read:
 
@@ -170,7 +170,8 @@ accounts for x1.36, not the x1.19 of the 940 nm proxy above. Not adopted; see se
 **Line-by-line check (section 7):** against HITRAN line by line, the representative model is right and mean_tau is
 not: from line-by-line spectra, mean_tau retrieves 0.68 times the true column and representative 0.93. The good
 mean_tau result against AERONET hides a second, positive TCWV error over turbid water. Section 8 traces that error mostly to
-the free linear surface term of the fit.
+the free linear surface term of the fit. In hGRS, `representative` with `surface: non_negative` gives r 0.94 but
+a slope of 1.44 (section 9).
 
 ### H3 - Outside 684-990 nm the path reflectance keeps the direct-beam absorption (default table), in the aerosol fit bands too [approximation, MEDIUM-HIGH]
 
@@ -673,7 +674,7 @@ The median fit residual is 1.0-1.4e-4 for all the terms, so the TOA data cannot 
   The free path shape `c wl^-n` may also take up part of the absorption.
 - **Next:**
   - run p3 in hGRS: `p3_rep_nonneg` (`h2o_model: representative`, `water_vapor: surface: non_negative`) and the
-    control `p3_nonneg` (mean_tau, non_negative). It is launched and waits for the archive jobs on /data;
+    control `p3_nonneg` (mean_tau, non_negative) (done: section 9);
   - refit the ppld coefficients with the representative model, then check the remaining x1.25.
 
 **Limits:**
@@ -682,3 +683,72 @@ The median fit residual is 1.0-1.4e-4 for all the terms, so the TOA data cannot 
 - Gaussian bands, as in section 7.
 - 60 matchups. The turbid sites with the largest effect (RdP-EsNM, Lake_Okeechobee) have 1-3 matchups each.
 - The outputs (`wv_surface_<model>.csv`) are not committed. The script rebuilds them in about 6 min per model.
+
+## 9. Validation of the non-negative surface in hGRS (run p3, 2026-12-28)
+
+Run p3 tests the result of section 8 in hGRS itself, with the `k R_path` path term and the hGRS bounds.
+
+**Setup:**
+
+- Same code, pins and matchups as p2 (section 6): hGRS b70f7c4, gasabs 0.4.1 (403a717), aeronet_oc_db 91c4633;
+  106 matchups, 103 processed, 61 passing the QC (the same set as p2).
+- Versions:
+  - `p3_nonneg`: `water_vapor: surface: non_negative`, mean_tau. It is the control.
+  - `p3_rep_nonneg`: `water_vapor: surface: non_negative` and `product: h2o_model: representative`.
+- Configs and outputs: `/data/satellite/enmap/hgrs_validation` (`configs/p3_*.yml`, `README_p3.txt`, `compare_p3/`).
+
+**TCWV against AERONET (61 matchups):**
+
+| version | H2O model | surface | bias (kg m-2) | RMSD | r | slope | median ratio |
+|---|---|---|---|---|---|---|---|
+| p2_base | mean_tau | linear | -0.71 | 9.8 | 0.75 | 0.86 | 0.95 |
+| p2_h2o_rep | representative | linear | +9.35 | 13.9 | 0.86 | 1.20 | 1.56 |
+| p3_nonneg | mean_tau | non_negative | -3.38 | **6.5** | 0.91 | 1.04 | 0.71 |
+| p3_rep_nonneg | representative | non_negative | +2.10 | 10.1 | **0.94** | 1.44 | 1.17 |
+
+**By site (median ratio to AERONET):**
+
+| site | n | p2_base | p2_h2o_rep | p3_nonneg | p3_rep_nonneg |
+|---|---|---|---|---|---|
+| MVCO | 6 | 0.68 | 1.07 | 0.60 | 0.99 |
+| Kemigawa_Offshore | 2 | 0.57 | 0.94 | 0.57 | 0.93 |
+| Thornton_C-power | 1 | 0.68 | 1.05 | 0.57 | 0.92 |
+| Banana_River | 4 | 0.81 | 1.49 | 0.56 | 0.82 |
+| Chesapeake_Bay | 17 | 1.07 | 1.41 | 0.82 | 1.23 |
+| AAOT | 18 | 0.91 | 1.63 | 0.81 | 1.30 |
+| South_Greenbay | 2 | 1.18 | 2.17 | 0.97 | 1.50 |
+| Bahia_Blanca | 5 | 1.52 | 1.90 | 0.65 | 0.89 |
+| RdP-EsNM | 3 | 4.77 | 4.14 | 0.45 | 0.59 |
+
+Lake_Erie, Lucinda and Venise have one matchup each (p3_rep_nonneg 1.77, 1.95, 1.75).
+
+**Other products:**
+
+- AOT550 RMSD: 0.053 (p2_base, p3_nonneg), 0.051 (p2_h2o_rep, p3_rep_nonneg).
+- Rrs: RMSD within 6e-5 sr-1 of p2_base in every band. The biases move by less than 4e-5 sr-1, except at 490 nm
+  (+1.1e-3 -> +7.5e-4 sr-1 with representative, as in p2).
+- Residual band depth at the station, mean absolute value (sr-1):
+
+| band (nm) | p2_base | p2_h2o_rep | p3_nonneg | p3_rep_nonneg |
+|---|---|---|---|---|
+| 687 (O2-B) | 2.2e-4 | 3.1e-4 | 2.2e-4 | 2.8e-4 |
+| 720.5 (H2O) | 7.3e-4 | 6.0e-4 | 5.6e-4 | 4.9e-4 |
+| 816.6 (H2O) | 1.18e-3 | 1.17e-3 | 0.59e-3 | 0.68e-3 |
+| 1268 (O2) | 6.6e-4 | 6.7e-4 | 6.9e-4 | 7.0e-4 |
+
+**Reading:**
+
+- **The non-negative surface removes most of the turbid-water excess** in hGRS too: RdP-EsNM from 4.1-4.8 to
+  0.45-0.59 times AERONET, Bahia_Blanca from 1.5-1.9 to 0.65-0.89. r rises from 0.75-0.86 to 0.91-0.94. The
+  816.6 nm residual band depth is halved.
+- **The mean_tau compensation is confirmed.** With the surface constrained, mean_tau gives 0.71 times AERONET, close
+  to the 0.68 of line by line (section 7). Its RMSD is the lowest because its error is mostly a scale factor.
+- **p3_rep_nonneg is right at the clear sites** (MVCO 0.99, Kemigawa 0.93, Thornton 0.92), as line by line predicts
+  (0.93).
+- **It is still too high where the column is large** (AAOT 1.30, Chesapeake 1.23, South_Greenbay 1.50; slope 1.44).
+  This is the x1.25 of section 8. Its RMSD (10.1 kg m-2) is no better than p2_base despite r 0.94.
+- Rrs and AOT do not change in a meaningful way: the TCWV change moves the correction of the water-vapour bands only.
+- **Decision:** no default changed yet. `representative` + `non_negative` is the physically consistent pair, but its
+  slope must be fixed first.
+- **Next:** refit the ppld coefficients (`gas_coupling_ppld.csv`) with the representative model, so that the path
+  term `T_atm` matches `T_w`, then rerun `p3_rep_nonneg` with the new table.
