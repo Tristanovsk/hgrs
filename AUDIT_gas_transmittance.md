@@ -4,7 +4,8 @@ Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit.
 (403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
 processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
 Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
-vapour fit (2026-12-23), and section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28).
+vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), and section 10
+checks the coupled water-vapour transmittances against SOS-ABS (2026-12-28).
 
 Sources read:
 
@@ -159,8 +160,9 @@ Band absorption (%), direct beam, kappa = 1 for CO2/O4/O2 *(audit)*:
   - same REPTRAN data, saturation and self-broadening handled;
   - gasabs supports it in `total`, `water_vapor` and the path-length terms;
   - `lut_tables._build_twv_lut` must use the same model (today it computes exp(M W tau) itself).
-- The ppld coefficients were fitted with mean tau (`terms.py:72`): check the windows again against SOS-ABS after the
-  switch.
+- Check the coupled windows against SOS-ABS after the switch. (The gasabs docstring at `terms.py:72` says the
+  coefficient table was fitted with the mean optical thickness. It was not: the fit uses only the SOS-ABS CKD,
+  see section 10.)
 - Validate the TCWV against AERONET with both models.
 
 **Validation (p2, section 6):** with `representative`, the TCWV is 1.56 times higher than with mean_tau and biased
@@ -669,13 +671,13 @@ The median fit residual is 1.0-1.4e-4 for all the terms, so the TOA data cannot 
   line predicts (section 7). `water` gives 0.93 only through its extra freedom. This supports section 7: mean_tau's
   agreement in p2 was a compensation by the linear term.
 - **With representative, about x1.25 remains** with every constrained term, also at the clear sites (MVCO 1.31,
-  Kemigawa 1.19 with `water_g`). The likely cause is the coupling: the ppld coefficients of `gas_coupling_ppld.csv`
-  were fitted with mean_tau (H2), so the `T_atm` of the path term is not consistent with the representative `T_w`.
-  The free path shape `c wl^-n` may also take up part of the absorption.
+  Kemigawa 1.19 with `water_g`). The free path shape `c wl^-n` may take up part of the absorption. *Corrected
+  2026-12-28:* this section first blamed the ppld coefficients, as fitted with mean_tau. They are not tied to an H2O
+  model, and the gasabs coupling agrees with SOS-ABS (section 10).
 - **Next:**
   - run p3 in hGRS: `p3_rep_nonneg` (`h2o_model: representative`, `water_vapor: surface: non_negative`) and the
     control `p3_nonneg` (mean_tau, non_negative) (done: section 9);
-  - refit the ppld coefficients with the representative model, then check the remaining x1.25.
+  - check the coupling against SOS-ABS (done: section 10, not the cause).
 
 **Limits:**
 
@@ -750,5 +752,70 @@ Lake_Erie, Lucinda and Venise have one matchup each (p3_rep_nonneg 1.77, 1.95, 1
 - Rrs and AOT do not change in a meaningful way: the TCWV change moves the correction of the water-vapour bands only.
 - **Decision:** no default changed yet. `representative` + `non_negative` is the physically consistent pair, but its
   slope must be fixed first.
-- **Next:** refit the ppld coefficients (`gas_coupling_ppld.csv`) with the representative model, so that the path
-  term `T_atm` matches `T_w`, then rerun `p3_rep_nonneg` with the new table.
+- **Next:** section 10 rules out the coupling of the 931-990 nm window. A refit of `gas_coupling_ppld.csv` "with the
+  representative model", proposed here first, is not needed: the fit does not use REPTRAN.
+
+## 10. Coupled water-vapour transmittances against SOS-ABS, 931-990 nm (2026-12-28)
+
+Sections 8 and 9 leave a TCWV about 1.2-1.3 times AERONET with `representative`. They blamed the ppld coefficients,
+as fitted with mean_tau. That premise is wrong:
+
+- `gas_coupling_ppld.csv` is fitted by radcalnet_oc `scripts/sos_abs_coupling/ppld.py` on the SOS-ABS coupled
+  simulations only (set v2, CKD 5 cm-1). Each CKD interval is a sum of exponentials, Tg(m) = sum a_j exp(-tau_j m),
+  and the fit gives eta and s2 of the path distribution, T_X = sum a_j (1 + s2 eta m tau_j)^(-1/s2). No REPTRAN H2O
+  model enters the fit.
+- With `representative`, gasabs applies that path model at each REPTRAN representative wavelength before the band
+  average (`H2OReptran.transmittance_path_length`), the same monochromatic assumption as the fit.
+- A refit "with representative" would give the same table. The gasabs docstring of `TermTransmittance`
+  (`h2o_model`: "The coefficient table was fitted with the mean optical thickness") and the README line that says the
+  same are misleading and should be reworded.
+
+This section checks the coupling itself against SOS-ABS.
+
+**Method:** `validation/gas_audit/ppld_sos_check.py`:
+
+- SOS-ABS set v2 over 890-990 nm, the end of the simulated range: H2O 5, 20, 40 kg m-2; SZA 20-70; AOT 0.05-0.4;
+  VZA 5, 15, 30 deg, azimuth 90 and 180; albedo 0.03 and 0.1. 378 cases.
+- EnMAP-like Gaussian bands, FWHM 8 nm, centres 935-970 nm.
+- Coupling factor per band and term, F = ln T_term / ln T_dir, from SOS-ABS (T_atm = R0_abs / R0_noabs,
+  T_w = dR_abs / dR_noabs, T_dir = CKD direct beam) and from gasabs at the same W, air mass and AOT.
+- CKD and REPTRAN absorb differently (at 955 nm, W 20, air mass 2, the SOS-ABS band transmittance is 0.28 against 0.34), so a direct comparison of the spectra would
+  mix the absorption and the coupling. The TCWV effect of the coupling alone is therefore computed on synthetic
+  spectra: gasabs direct transmittance raised to the SOS-ABS factors, y = Tdir(W)^F_atm R0 + Tdir(W)^F_w dR, fitted
+  with the gasabs coupled model `T_atm(W) k R0 + T_w(W) s(wl)` (k free, linear or non-negative s).
+  W_ret / W_true = 1 means the gasabs coupling is right.
+
+**Coupling factors (median):**
+
+- Water-leaving term: SOS-ABS 1.006-1.032, gasabs 1.008-1.031. They agree.
+- Path term: SOS-ABS 0.39-0.59, gasabs 0.42-0.63 with `representative`, 0.40-0.61 with mean_tau. gasabs is a little
+  low at SZA 20 (0.45 against 0.59) and a little high at SZA 70 and AOT 0.4.
+
+**TCWV retrieved / true, coupling error only (non-negative surface; the linear surface gives the same within 0.01):**
+
+| AOT | W = 5 | W = 20 | W = 40 |
+|---|---|---|---|
+| 0.05 | 1.01 | 1.02 | 1.00 |
+| 0.15 | 1.02 | 1.01 | 0.94 |
+| 0.40 | 0.98 | 0.97 | 0.80 |
+
+- Over all the cases, `representative`: median 1.00, p10-p90 0.83-1.05. mean_tau: median 1.04, p10-p90 0.98-1.16.
+- The error is negative at large W and AOT (path term over-absorbed), the opposite sign of the AERONET excess.
+
+**Reading:**
+
+- The coupling of gasabs is right within a few percent in the 931-990 nm window, and does not explain the x1.2-1.3
+  of `representative`, nor the slope 1.44 of p3_rep_nonneg.
+- Candidates left, not tested:
+  - 990-1060 nm, outside the SOS-ABS range and the ppld windows: the path term keeps the direct-beam transmittance
+    there, which over-absorbs, so W would come out low, not high. A small effect (T > 0.98).
+  - The EnMAP band centres and responses (Gaussian bands everywhere in sections 7-10).
+  - The AERONET TCWV itself.
+  - The path reflectance of hGRS (aerosol model, `k R_path`) and the AOT retrieved before the water vapour.
+
+**Limits:**
+
+- SOS-ABS stops at 990 nm; the hGRS fit runs to 1060 nm.
+- One aerosol model, one H2O profile, a rough surface at 5 m/s; the glint stays in R0 (glint angle > 30 deg).
+- Synthetic spectra built with the gasabs absorption: the test checks the coupling, not the absorption model.
+- The outputs (`check2_<model>.csv`) are not committed. The script rebuilds them in about 3 min per model.
