@@ -1,0 +1,821 @@
+# Audit: gaseous absorption correction in hGRS (EnMAP, PRISMA) (2026-12-21)
+
+Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit. Gas physics comes from gasabs 0.4.1
+(403a717, editable checkout `vrtc/gasabs`, branch main). This is a study note: read-only, nothing committed, no image
+processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
+Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
+vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), and section 10
+checks the coupled water-vapour transmittances against SOS-ABS (2026-12-28).
+
+Sources read:
+
+- hGRS:
+  - `hgrs/gas_coupling.py`, `auxdata.py`, `lut_tables.py`, `hgrs_kernel.py` (Product/Algo, WaterVapor, Aerosol),
+    `hgrs_process.py`
+  - `drivers/enmap.py`, `drivers/prisma.py`, `spectral_sensitivity.py`
+  - `config/default_config.yml`, `config/atmospheric_correction.py`
+  - `docs/source/methods.rst`, `CHANGELOG.md`
+  - markdown cells of `coupling_01/02/03*.ipynb` and `o2a_enmap_closure.rst`
+- gasabs: `terms.py` (`TermTransmittance`, what hGRS calls), `transmittance.py` (`O2LineByLine`), `h2o.py`
+  (`H2OReptran`), `data/registry.yml`, `gas_coupling_ppld.csv`, `gas_coupling_ppld_fullrange.csv`
+
+Numbers marked *(audit)* were computed for this note with the hGRS and gasabs code, using:
+
+- `gasabs.TermTransmittance` / `hgrs.gas_coupling.GasTransmittance`, convolved with `hgrs.spectral_sensitivity.Gaussian`;
+- EnMAP-like Gaussian bands: FWHM 7.5 nm below 1000 nm, 10.5 nm above;
+- two-way air mass M = 2.31 (SZA 40 deg, VZA 5 deg), P = 1013 hPa;
+- O3 300 DU (6.42e-3 kg m-2), NO2 3e-6 kg m-2, CH4 9.9e-3 kg m-2, TCWV W = 20 kg m-2, AOT550 0.1.
+
+The scripts are `validation/gas_audit/audit1.py`, `audit2.py` and `audit3.py` (band centres in `bands.npy`); run
+them from that folder, with `PYTHONPATH` pointing to an hGRS checkout at 7f7ea80.
+
+Numbers marked *(estimate)* are order-of-magnitude reasoning, not runs.
+
+## 1. Gas treatment in hGRS 2.2.1 (code checked)
+
+Defaults (`default_config.yml`):
+
+- `gas_coupling: path_length`
+- `o2_model: lbl_o2b`
+- `gas_coupling_table: null`, i.e. `gas_coupling_ppld.csv`, 7 windows in 684-990 nm
+- `gas_absorption_scattering_coefficient` (kappa) = 0.35
+- water vapour fit over 931-1060 nm
+- `h2o_model` is not set, so gasabs uses `'mean_tau'`
+
+| Step | Gases | Transmittance | Code |
+|---|---|---|---|
+| `Tg_other` (whole TOA signal, coarse and full resolution) | O3, NO2, CH4 (CAMS columns); CO + kappa (CO2 + O2 + O4) x P/1000; line-by-line O2 in O2-B | direct beam, scene-mean air mass; exp on the fine grid (~0.05 nm), then Gaussian SRF; kappa = 1 inside the windows, 0.35 outside | `hgrs_kernel.py:951-968`, gasabs `terms.py:138-146, 229-240` |
+| `Twv_raster` (whole signal) | H2O | exp(-M W tau_h2o), fine grid then SRF, linear in W between nodes 0..60 | `lut_tables.py:95-144`, `hgrs_kernel.py:1028-1053` |
+| path reflectance `f_path = T_atm/T_dir` | all the gases | photon path-length model in the 684-990 nm windows; 1 outside them | `hgrs_kernel.py:1068-1110`, used `hgrs_process.py:451` |
+| water-leaving `f_w = T_dir/T_w` | all the gases | photon path-length model 'w' in the windows; 1 outside | `hgrs_process.py:464` |
+| sunglint | via `Tg_other` x `Twv` | direct beam | `hgrs_process.py:455-461` |
+| aerosol fit | data / (`Tg_other` `Twv`), LUT Rdiff x `f_path_mean` (first-guess AOT) | | `hgrs_kernel.py:1948-1951` |
+| TCWV fit (coupled) | path: conv(`T_atm`)/`Tg_other`; surface: `Twv` | | `hgrs_kernel.py:1660-1676, 1321-1326` |
+
+Band absorption (%), direct beam, kappa = 1 for CO2/O4/O2 *(audit)*:
+
+| band (nm) | O3 | NO2 | O4 | O2 (REPTRAN) | CO2 | CH4 | N2O (not used) | H2O (W=20) |
+|---|---|---|---|---|---|---|---|---|
+| 477 | 1.09 | 0.30 | 1.22 | | | | | 0.02 |
+| 577 | 8.28 | 0.04 | 2.80 | | | | | 0.50 |
+| 630 | 6.14 | 0.01 | 1.93 | 1.70 | | | | 0.73 |
+| 687 | 2.22 | | | 19.9 | | | | 0.88 |
+| 762 | 0.54 | | | 51.2 | | | | |
+| 820 | 0.31 | | | | | | | 31.7 |
+| 1075 | | | 2.49 | 0.04 | | | | 2.81 |
+| 1270 | | | | 18.7 | | | | 0.72 |
+| 1600 | | | | | 7.1 | 0.01 | | 0.77 |
+| 2060 | | | | | 69.1 | | | 12.6 |
+| 2200 | | | | | | 7.7 | | 13.5 |
+| 2250 | | | | | | 9.9 | 0.67 | 0.82 |
+| 2300 | | | | | | 20.6 | 0.05 | 3.8 |
+
+## 2. Findings, by expected effect on Rrs
+
+### H1 - kappa = 0.35 on O4, CO2 and O2 outside the 684-990 nm windows, for all the terms (glint and water-leaving included) [bug / inconsistency, HIGH]
+
+**Evidence:**
+
+- `default_config.yml:57-59`: "factor kappa of CO2, O2 and O4 ... (outside the windows ... where kappa = 1)",
+  `gas_absorption_scattering_coefficient: 0.35`.
+- gasabs `terms.py:142`: `kappa = np.where(self.coupled, 1., self.coef_abs_scat)`. It enters `tau_background`,
+  which feeds the `'dir'` term (`terms.py:236-239`), and so `Tg_other` (`hgrs_kernel.py:963`). `Tg_other` divides the
+  whole signal (`hgrs_kernel.py:980-1000`, `hgrs_process.py:405`). Outside the windows `f_path = f_w = 1`.
+- So the sun glint and the water-leaving signal, which follow the direct path (kappa = 1 is exact for them), get
+  only 35 % of the CO2/O4/O2 optical thickness.
+- Why 0.35: `coupling_03` justifies kappa = 0.35 only as a compensation of the REPTRAN O2-A band being too deep,
+  "between the transmittance of the path reflectance and that of the surface term". In 2.2.1, O2-A sits inside the
+  windows (kappa = 1), so the factor no longer does that job anywhere.
+- What it still applies to:
+  - O4: a continuum, so the mean-tau REPTRAN is not too deep;
+  - CO2 at 1.6 and 2.0 um: the fullrange table gives eta_atm = 1.055 and eta_w = 1.01 for CO2-1600, and radcalnet_oc
+    gives 1.04 (GRS audit G4);
+  - O2 at 1270 nm and the O2 gamma band (628 nm).
+
+**Impact:** change of `Tg_other` from kappa = 1 to 0.35 (that much of the signal is left uncorrected) *(audit)*:
+
+| band (nm) | 477 | 577 | 630 | 1050* | 1075* | 1200* | 1270 | 1575 | 1600* | 1605 | 1650* | 2040 | 2060 | 2080 | 2150* |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| % | 0.80 | 1.86 | 2.38 | 1.09 | 1.68 | 0.37 | 12.8 | 6.7 | 4.8 | 6.9 | 0.72 | 11.5 | 87 | 15.4 | 0.36 |
+
+(*) aerosol fit band.
+
+- **Visible:**
+  - Rcorr = Rtoa/Tg - Rdiff is too low by Delta x Rtoa, so **Rrs is too low**.
+  - Size, with Rtoa = 0.12 / 0.07 / 0.05 at 477 / 577 / 630 nm: about -4e-4, -5e-4 and -5e-4 sr-1 if the whole signal
+    should have kappa ~1 *(estimate)*.
+  - If the O4 of the path reflectance has an eta of ~0.7 (O4 is concentrated near the surface), the error is about
+    half that: -2e-4 to -5e-4 sr-1 in 477-630 nm.
+  - This is 5-20 % of a typical coastal Rrs. It has the sign of the visible bias seen in GRS at AAOT.
+- **SWIR:**
+  - The 1600 nm fit band is under-corrected by 4.8 %. With a 0.02 glint reflectance, that leaves -1e-3 in Rcorr, so
+    **Rrs(1575-1605) is about -3e-4 sr-1** *(estimate)* and the AOT/glint fit is distorted.
+  - The 2040-2080 nm bands are not in `excluded_wavelength_ranges_nm` (that range ends at 2033). Their Rrs is
+    corrected by a factor 0.5 (2060 nm: `Tdir` 0.50 instead of 0.26). The Rrs there is meaningless.
+
+**Fix:**
+
+1. Set kappa = 1 (the default `Gases.coef_abs_scat` of gasabs is already 1 for CO2).
+2. Or make `gas_coupling_ppld_fullrange.csv` the default: windows cover 364-2500 nm, so kappa = 1 everywhere, and the
+   path gets eta per window.
+3. Extend the 1778-2033 exclusion to ~2090 nm (CO2 2.0 um).
+4. Check the effect on the retrieved AOT (the 1050, 1075 and 1600 fit bands change by 1-5 %) before judging the
+   change on visible statistics.
+
+### H2 - H2O absorption from Beer's law on the 1 cm-1 mean optical thickness (`h2o_model='mean_tau'`): absorption too strong, by an amount that differs between bands [approximation -> inconsistency, HIGH]
+
+**Evidence:**
+
+- `gas_coupling.py:62-64` does not pass `h2o_model`, and `lut_tables.py:100-101` builds
+  `Twv = exp(-M W tau_h2o)` from the mean optical thickness.
+- gasabs `h2o.py:4-7`: "`exp(-m tau)` of that mean absorbs too much where the lines saturate ... the column that
+  gives the transmittance is 0.7-0.9 times the true one".
+- CHANGELOG 2.2.1: "hGRS does not set it".
+- `coupling_01` notebook: T_hGRS/T_SOS = 0.82-0.96 on the direct beam (REPTRAN stronger than the CKD).
+
+**Impact:** absorbed fraction, mean_tau / representative REPTRAN *(audit)*:
+
+| band | 720 | 730 | 820 | 940 | 1075 | 1100 | 1200 | 1300 | 1700 | 2010 | 2060 | 2150 | 2200 | 2250 | 2300 | 2350 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ratio | 1.16 | 1.19 | 1.25 | 1.04 | 1.13 | 1.19 | 1.25 | 1.29 | 1.19 | 1.21 | 1.15 | 1.09 | 1.30 | 0.62 | 0.90 | 1.18 |
+
+- **TCWV product:** at 940 nm, mean_tau gives the representative transmittance of 20 kg m-2 with **W = 16.8 kg m-2
+  (-16 %)**. The direct-beam retrieval is therefore biased low by ~10-16 % from the absorption model alone
+  *(audit, 940 nm proxy for the 931-1060 fit)*.
+- **Correction of the other bands:** with that W, the transmittance used is wrong because the saturation bias is not
+  the same in every band. T_used / T_true - 1 *(audit)*:
+  - 820 nm **-5.0 %**, 720 -2.1 %, 730 -1.6 %
+  - 1100 -1.9 %, 1200 -3.1 %, 1300 -3.0 % (fit bands)
+  - 2200 -1.5 % (fit and glint band), 2350 -2.5 %, 2010 -3.4 %
+  - 1130 +2.9 %, 694 +1.2 %, 2300 +1.0 %
+- A negative value means over-correction, so Rrs is too high.
+- At 820 nm over dark water (Rtoa 0.02-0.03): **+3e-4 to +5e-4 sr-1** *(estimate)*.
+- `coupling_02` observes this: the 817 nm residual band depth turned **positive** in 2.0.0 (+1.0e-4 and
+  +3.0e-4 sr-1).
+- The SWIR fit bands (1200, 1300, 2200) are over-corrected by 1.5-3 %, which biases the aerosol/glint fit.
+
+**Fix:**
+
+- Expose `h2o_model` in the configuration and test `'representative'`:
+  - same REPTRAN data, saturation and self-broadening handled;
+  - gasabs supports it in `total`, `water_vapor` and the path-length terms;
+  - `lut_tables._build_twv_lut` must use the same model (today it computes exp(M W tau) itself).
+- Check the coupled windows against SOS-ABS after the switch. (The gasabs docstring at `terms.py:72` says the
+  coefficient table was fitted with the mean optical thickness. It was not: the fit uses only the SOS-ABS CKD,
+  see section 10.)
+- Validate the TCWV against AERONET with both models.
+
+**Validation (p2, section 6):** with `representative`, the TCWV is 1.56 times higher than with mean_tau and biased
+**high** against AERONET (+9.4 kg m-2), while mean_tau is within 5 %. Over the 931-1060 nm fit window the model alone
+accounts for x1.36, not the x1.19 of the 940 nm proxy above. Not adopted; see section 6.
+
+**Line-by-line check (section 7):** against HITRAN line by line, the representative model is right and mean_tau is
+not: from line-by-line spectra, mean_tau retrieves 0.68 times the true column and representative 0.93. The good
+mean_tau result against AERONET hides a second, positive TCWV error over turbid water. Section 8 traces that error mostly to
+the free linear surface term of the fit. In hGRS, `representative` with `surface: non_negative` gives r 0.94 but
+a slope of 1.44 (section 9).
+
+### H3 - Outside 684-990 nm the path reflectance keeps the direct-beam absorption (default table), in the aerosol fit bands too [approximation, MEDIUM-HIGH]
+
+**Evidence:**
+
+- `gas_coupling_ppld.csv` has windows only in 684-990 nm, so `f_path = 1` outside them (`terms.py:216-218`, and
+  `_coupled` only touches the windows).
+- The aerosol fit bands are 1000-2250 nm (`default_config.yml:114`). The fullrange table of the same gasabs gives
+  coupled values there.
+
+**Impact:** `f_path = T_atm/T_dir` from the fullrange table, i.e. how much the path is over-attenuated with the default
+table *(audit)*:
+
+| band | 1000 | 1050 | 1075 | 1100 | 1200 | 1300 | 1600 | 1650 | 1700 | 2150 | 2200 | 2250 | 2300 | 2350 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| f_path | 1.008 | 1.007 | 1.022 | **1.183** | **1.157** | **1.108** | 1.001 | 1.009 | 1.022 | 1.020 | **1.059** | 1.012 | 1.048 | 1.211 |
+
+- In the fit, the data/Td contain T_atm/Td x Rdiff_true, which is more than the LUT Rdiff. To match it, the fit raises
+  the AOT or the glint.
+- In 1100-1300 nm, an over-dark-water path that is 10-18 % too low **overestimates the AOT** *(estimate)*. That lowers
+  the visible Rrs.
+- The weight of these bands in the fit depends on glint.
+- In the final Rrs: SWIR over-correction at the same bands.
+
+**Fix:**
+
+- Switch to `gas_coupling_ppld_fullrange.csv` (already in gasabs, hGRS option) after a validation run. This also fixes
+  H1.
+- Or drop 1100 / 1200 / 1300 nm from `fit_wavelengths_nm`, keeping the transparent 1000-1075, 1600-1650 and 2150-2250
+  bands.
+
+### H4 - O2-A: REPTRAN by compensation, mixed O2 models, Rrs kept in the band [approximation, MEDIUM]
+
+**Evidence:**
+
+- `o2_model: lbl_o2b` uses line-by-line O2 for < 730 nm (`terms.py:48, 92`) and REPTRAN in O2-A.
+- Direct beam, band transmittance at 760 / 762 / 765 nm: REPTRAN 0.584 / 0.485 / 0.549, line-by-line
+  0.646 / 0.571 / 0.643. REPTRAN absorbs 17-20 % more *(audit)*.
+- O2-B, 687 / 690 nm: line-by-line 0.870 / 0.864, REPTRAN 0.784 / 0.766 (+67 % absorption).
+- `o2a_enmap_closure.rst` documents that the good O2-A closure of the default "is a compensation": REPTRAN absorbs
+  too much, by about the 9 % deficit of the EnMAP 763.7 nm band.
+- The line-by-line table has no CIA and no line mixing (`registry.yml`).
+- Only the 762 nm band has Tg < 0.5 (0.485) and is set to NaN (`hgrs_process.py:382`). Bands at 757-772 nm stay in
+  the product.
+
+**Impact:**
+
+- The transmittance in O2-A is uncertain by ~10-20 % (model) and is sensor-specific.
+- The Rrs of 755-772 nm is unreliable for turbid water.
+- In the products, the 764 nm residual is +-1e-4 sr-1 (`coupling_03`), but by compensation.
+
+**Fix:**
+
+- Flag or exclude 757-772 nm in Rrs (or document it per band).
+- Per-scene band-centre shift fit (notebook option 1).
+- Move to `lbl` once the EnMAP band gain is settled.
+- Add O2 CIA (A-band), or check that the O4 LUT covers it (REPTRAN o4 is ~0 at 760 nm, *audit*).
+
+### H5 - Smile and band centres are not modelled [approximation, MEDIUM for PRISMA, LOW-MEDIUM for EnMAP]
+
+**Evidence:**
+
+- One centre per band:
+  - EnMAP: `wavelengthCenterOfBand` (`enmap.py:157`);
+  - PRISMA: `List_Cw_Vnir/Swir` (`prisma.py:135-136`).
+- Gaussian SRF from the FWHM (`enmap.py:257`, `prisma.py:156`). The Cw matrices per column (PRISMA KDP_AUX, EnMAP
+  smile coefficients) are not read.
+
+**Impact:** dT/T for a +1 nm shift *(audit)*:
+
+- O2-A: 760 nm **-10.6 %**, 765 nm **+11.6 %**, 770 nm +4.8 %
+- O2-B: 687 nm -1.8 %
+- H2O: 730 nm +3.1 %, 940 nm +4.8 %, 1100 nm -3.2 %, 1130 nm +5.7 %, 1300 nm -2.2 %
+- 2010 nm +3.1 %, 2060 nm +1.6 %, 2150 nm -0.9 %, 2300 nm +0.6 %
+
+Sensor smile:
+
+- EnMAP: -0.11 to +0.27 nm across the swath at O2-A (closure note), i.e. +-1-3 % at 760-765 nm.
+- PRISMA SWIR: smile range 5.6-7.7 nm across track (`swir_sensor_bands.csv` of the SOS repo, from the L1 Cw matrices),
+  i.e. **+-3 nm**. That gives across-track errors of ~5-10 % at 1100/1300/2010-2060 nm and ~2 % at 2300 nm, and
+  striping in the SWIR Rrs and the glint correction.
+- PRISMA VNIR smile: not checked.
+
+**Fix:**
+
+- PRISMA: compute `Tg_other`/`Twv` per column group (e.g. 10 groups) from the Cw/FWHM matrices.
+- EnMAP: optional per-scene shift (H4).
+
+### H6 - Background gases: CO2 fixed, N2O omitted, O4 scaled as P [inconsistency, LOW-MEDIUM]
+
+**Evidence:**
+
+- CO2 is the REPTRAN background column x P/1000 (`terms.py:146`). The VMR of the LUT is not recorded (`co2` has no
+  attributes; `registry.yml`: "libRadtran REPTRAN (fine)", origin radcalnet_oc 0e0a5cc).
+  - libRadtran AFGL profiles carry 330 ppm, so the LUT is probably 330-360 ppm. **Not verified.**
+  - The 2025 value is ~425 ppm, i.e. +18-29 % of CO2 tau. CO2 absorbs 7.1 % at 1600 nm, so that adds 1.3-2 % of
+    absorption missed (on top of H1).
+- `gas_lut.n2o` exists but is not used (`tau_uncoupled` and `tau_background` have no N2O): 0.67 % at 2250 nm (glint
+  band), 0.14 % at 2150 nm *(audit)*.
+- O4 is scaled as P instead of P^2: -2 % of O4 tau for 990 hPa against 1000; +18 % at 850 hPa (lake at 1.4 km).
+  Small.
+- The "CO2 = 360 ppm" of `auxdata.py:141-143` is only the reference of the Bodhaine Rayleigh optical thickness.
+  360 -> 420 ppm changes the ROT by ~+3e-5 relative, which is negligible (Bodhaine formula: refractivity and molar
+  mass).
+
+**Fix:**
+
+- Record the CO2 VMR of the LUT and scale CO2 by VMR(date)/VMR_LUT (CAMS `tcco2`, or a trend of 2.4 ppm/yr).
+- Add N2O x P/1000.
+- Use O4 x (P/1000)^2.
+
+### H7 - Surface pressure: CAMS `sp` at the nearest grid point, no DEM, metadata says DEM [inconsistency / doc, LOW]
+
+**Evidence:**
+
+- `hgrs_kernel.py:452`: `self.pressure = float(cams_data.sp) * 1e-2`.
+- `psl = 1013` and `altitude = 0` (`:456-457`) are never used, and `get_pressure` (`:897`) is never called.
+- `hgrs_process.py:633` writes `'computed from CAMS and DEM (see DEM metadata)'`, while `:655` writes
+  `attrs['DEM'] = 'not available'`.
+
+**Impact:**
+
+- CAMS orography at ~40 km: on coastal cells it lowers `sp` by 5-25 hPa. The gas effect is small: -23 hPa gives
+  `Tg_other` +0.3 % at 760 nm, +0.5 % at 762 nm, +0.12 % at 687 nm *(audit)*. The REPTRAN cells are saturated, so
+  the dependence on P is weak.
+- The larger effect is on the Rayleigh (out of scope; see the GRS DEM-pressure branch).
+
+**Fix:** use CAMS `msl` with the DEM height of the water surface (as in the GRS branch), and correct the attribute.
+
+### H8 - `T_d` = conv(T_g) x conv(T_wv) instead of conv(T_g T_wv), and f_path defined on the latter [approximation, LOW]
+
+**Evidence:**
+
+- `Tg_other` and `Twv_raster` are convolved separately and multiplied (`hgrs_process.py:405, 431-434`).
+- `f_path = T_atm/T_dir` and `f_w = T_dir/T_w` use `T_dir = conv(total 'dir')` (`hgrs_kernel.py:1101-1105`).
+- The docstring (`:1071`) says T_d = T_g T_wv.
+
+**Impact:** D/A - 1 *(audit)*:
+
+- 684-990 nm: <= 0.04 %, except 690 / 694 nm (-0.30 / -0.28 %), which enters Rrs as the factor D/A;
+- 2060 nm: -1.2 %; 2350 nm: -3.5 %; 2010 nm: +14.6 % (excluded band).
+
+**Fix:** divide by conv(total 'dir') (already computed in `get_coupling_factors`) instead of the product.
+
+### H9 - TCWV: linear interpolation of the band transmittance between W nodes 5 kg m-2 apart [approximation, LOW]
+
+**Evidence:**
+
+- `TWV_TCWV = [0,1,2,5,7.5,10,12.5,15,20,...,50,60]` (`lut_tables.py:19`).
+- Linear interpolation in the fit (`Solver.interp_linear`, `hgrs_kernel.py:1124-1139`) and in the correction
+  (`:1047`).
+
+**Impact:** at the mid-node T is too high *(audit)*. Because the fit and the correction use the same table, W
+partly compensates.
+
+| W (kg m-2) | 720 nm | 820 nm | 940 nm | 1130 nm |
+|---|---|---|---|---|
+| 17.5 | +0.15 % | +0.18 % | +1.3 % | +2.0 % |
+| 55 | | | +1.6 % | +3.0 % |
+
+**Fix:**
+
+- Correction: compute exp(-M W tau) at the unique rounded W directly (cheap; done for the coupling factors already).
+- Fit: interpolate ln T, or use a denser grid.
+
+### H10 - Band transmittance not weighted by the solar irradiance [approximation, LOW]
+
+**Evidence:** `Gaussian.convolve` averages T with the SRF only (`spectral_sensitivity.py:177-197`). F0 is weighted
+only when convolving F0 itself.
+
+**Impact:** conv(F0 T)/conv(F0) against conv(T): -0.79 % at 940 nm, -0.54 % at 765, -0.36 % at 762, -0.34 % at 820,
+-0.38 % at 2060; < 0.25 % elsewhere *(audit)*.
+
+**Fix:** weight by the TSIS spectrum (the one used to compute Rtoa).
+
+### H11 - Validity of the coupling and of the air mass [approximation, LOW]
+
+- The ppld coefficients are clipped to m 2.08-4.84 (SZA up to ~73 deg at nadir), AOT 0.05-0.4 and
+  U 0.5-4 g cm-2 (5-40 kg m-2) (`gas_coupling_ppld.csv`, columns m_min..h2o_max). Tropical columns above 40 kg m-2
+  and high-latitude scenes are extrapolated as constants. Log a warning.
+- The air mass is plane-parallel 1/mu0 + 1/muv (`hgrs_kernel.py:745`), at the scene mean for all the pixels. This is
+  < 1 % in air mass up to SZA 70 deg *(estimate)*. The IPSS curvature factor is applied to I only (`lut_tables.py`,
+  `default_config.yml:21-24`).
+
+### H12 - Latent bugs in the correction helpers [bug, LOW: not reached in `Process.execute`]
+
+- `hgrs_kernel.py:991`: `self.get_gaseous_transmittance(self.air_mass_mean)`, but the method takes no argument
+  (`:951`). This is a TypeError when `other_gas_correction` is called before `get_gaseous_transmittance`.
+- `hgrs_kernel.py:1015-1016`: `water_vapor_correction` checks `attrs['other_gas_correction']` instead of
+  `'water_vapor_correction'`. It only works because xarray 2026.9 keeps the attributes of the first operand. It is a
+  KeyError if the other gases were not corrected.
+
+### H13 - Documentation [doc, LOW]
+
+- `hgrs_kernel.py` docstring ("Spectral convolution"): it says the gas transmittance uses a super-Gaussian of
+  exponent 3. The code uses `Gaussian` (`sensor_description.py:22`, `enmap.py:257`, `prisma.py:156`). The `expon`
+  argument of `Product` is unused.
+- L2 attributes:
+  - `to3c` and `tno2c` have `unit ''` (`hgrs_process.py:638, 644`); it should be kg m-2.
+  - `tch4c` is not written to the product.
+  - The `pressure` source (H7) is wrong.
+- `ProductCorrectionConfig` defaults (`decoupled`, `reptran`) and `WaterVaporConfig` (800-1300 nm) differ from the
+  YAML. This is documented (`atmospheric_correction.py:54-57`), but an `AppConfig` built in code without the YAML
+  silently gets the 1.2.0 physics.
+- `methods.rst`:
+  - It says "outside the windows, all the gases keep the direct-beam air mass" without repeating that kappa = 0.35
+    applies there to all the terms (H1).
+  - It says the reflectance is divided by T_wv "with W of the nearest mega-pixel", while the code interpolates
+    `Twv_raster` linearly by blocks.
+
+### H14 - PRISMA: the water vapour fit range crosses the detectors (suspicion) [inconsistency, LOW-MEDIUM, not verified]
+
+- `prisma.py:139-148` drops the VNIR bands from the first SWIR band on (~943 nm per the comment). VNIR bands at
+  931-943 nm therefore remain in the 931-1060 nm fit.
+- The fit range was chosen to "keep to one detector" (`default_config.yml:85-87`), and these VNIR bands sit in the
+  deep part of the 940 nm band.
+- No PRISMA L1 was opened to check the band list.
+
+**Fix:** for PRISMA, start the range at the first SWIR band (or drop the SWIR bands below 960 nm and keep VNIR).
+
+## 3. What looks correct
+
+- **Band transmittances:** exp(-M tau) is evaluated on the fine grid (0.016-0.09 nm in the VNIR) and then averaged
+  over the SRF. It is not Beer's law on a band-mean tau. The remaining sub-grid saturation is H2 for H2O; for O2-B
+  it is solved by the line-by-line O2, which averages exp within the cells (`O2LineByLine`).
+- **Line-by-line O2:** applied with the total two-way air mass (not a product of one-way transmittances) and scaled
+  by M P / P_ref.
+- **Units:**
+  - CAMS `gtco3`, `tcno2` and `tc_ch4` (kg m-2) match the LUT normalization ("optical thickness for 1 kg/m2").
+  - TCWV is in kg m-2, converted to g cm-2 (/10) for the coupling coefficients (`hgrs_kernel.py:1063`,
+    `terms.py:178, 218`).
+  - The REPTRAN background is at 1000 hPa and scaled by P/1000.
+- **Term split** in `Process._execute`:
+  - Rrs = [Rtoa/T_d - f_path Rdiff - Rdir] f_w / pi / (Ttot_Ed Ttot_Lu^1.05) matches R_toa = T_atm Rdiff + T_d Rdir +
+    T_w pi Rrs T t.
+  - The glint keeps the direct beam; the OSOAA LUTs (Rdiff, Ttot) contain no gas, so there is no double counting.
+  - f_path is applied in the aerosol fit (scene median) and in the final correction. It is computed again with the
+    retrieved AOT (`hgrs_process.py:395-397`).
+- **Water vapour, retrieval against correction:** the same `Twv` table (fit surface term and correction), the same
+  `T_atm` for the path term, the same rounded and smoothed W for `Twv_raster` and `f_path`/`f_w`. The coupled fit
+  divides `T_atm` by `Tg_other`, consistent with data that were already divided by `Tg_other`.
+- **Masking:** bands with Tg x Twv < 0.5 are set to NaN.
+- **Detector overlap:** the EnMAP 931-1060 nm fit uses SWIR bands only (`vnir_idx[:-13]`).
+- **O3 and NO2:** direct beam, kappa = 1. Correct for O3 (stratospheric; fullrange eta O3-VIS 1.15 path, 1.03 w).
+  NO2 has no coupling data (same remark as GRS G5).
+- **CH4:** CAMS column with kappa = 1, direct beam (the fullrange eta of CH4-2300 is 0.93 for the path and 1.01 for
+  w).
+
+## 4. Not checked
+
+- The CO2 VMR (and the temperature and profile) of the REPTRAN LUT: no generator in gasabs or radcalnet_oc.
+- REPTRAN against CKD/line-by-line outside 684-990 nm for H2O: the radcalnet_oc tables were not opened; GRS audit G3
+  reports 25-40 % at 720/900/2150 nm, the same sign as H2.
+- PRISMA band list at the VNIR/SWIR overlap and the PRISMA VNIR smile.
+- No end-to-end run, so the Rrs impacts above are estimates. *Since done for EnMAP against AERONET-OC: section 6.* The AOT response to H1/H3 needs a sensitivity run on a
+  cached scene (Lucinda and Brasil EnMAP scenes of the notebooks) with:
+  - (a) kappa = 1;
+  - (b) the fullrange table;
+  - (c) `h2o_model='representative'`;
+  - (d) all three together.
+
+## 5. Proposed order
+
+1. H1 + H3 together (fullrange table, so kappa = 1 everywhere) plus the 2033 -> 2090 nm exclusion, as one sensitivity
+   run. Report the AOT, Rrs(440-670) and Rrs(1600) shifts.
+2. H2 (`h2o_model` setting, `Twv` built with the same model), with a TCWV check against AERONET.
+3. H5 for PRISMA (per-column transmittance) and H4 (O2-A flag or shift fit).
+4. Small items: H6-H13.
+
+## 6. Validation against AERONET-OC (run p2, 2026-12-22)
+
+Run p2 tested fixes (a)-(d) of section 4 end to end on the EnMAP AERONET-OC matchups.
+
+**Setup:**
+
+- Code: hGRS b70f7c4 (branch `feature/h2o-model-setting`, on top of the vnir_ramp default 4d0153e), which adds the
+  setting `product: h2o_model` (`mean_tau` by default; `representative` builds the `Twv` table of the water vapour fit
+  with the same gasabs model as the correction); gasabs 0.4.1 (403a717); aeronet_oc_db 91c4633. All pinned worktrees.
+- Versions, each on 106 matchups (103 processed; the same 3 EnMAP inputs cannot be read in every version, as in p1):
+  - `p2_base`: defaults (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau). It reproduces p1_vnir_ramp exactly.
+  - `p2_kappa1`: kappa = 1 (H1).
+  - `p2_fullrange`: `gas_coupling_ppld_fullrange.csv` (H1 + H3).
+  - `p2_h2o_rep`: `h2o_model: representative` (H2).
+  - `p2_all`: all three.
+- Statistics on the 61 matchups that pass the QC of `compare.py` (same set for all versions); in situ Rrs fQ.
+- Configs, scripts and outputs: `/data/satellite/enmap/hgrs_validation` (`configs/p2_*.yml`, `README_p2.txt`,
+  `compare_p2/`).
+
+**Retrieved parameters:**
+
+| version | AOT550 bias | AOT550 RMSD | AOT550 r | TCWV bias (kg m-2) | TCWV RMSD | TCWV r | TCWV slope |
+|---|---|---|---|---|---|---|---|
+| p2_base | -0.019 | 0.053 | 0.819 | -0.71 | 9.8 | 0.75 | 0.86 |
+| p2_kappa1 | -0.020 | 0.053 | 0.820 | -1.70 | 9.8 | 0.70 | 0.73 |
+| p2_fullrange | -0.021 | 0.053 | 0.819 | -2.51 | 11.3 | 0.64 | 0.71 |
+| p2_h2o_rep | -0.019 | 0.051 | 0.834 | +9.35 | 13.9 | 0.86 | 1.20 |
+| p2_all | -0.018 | 0.050 | 0.833 | +6.38 | 12.7 | 0.85 | 1.17 |
+
+**Rrs:** RMSD changes by at most 5e-5 sr-1 and r by at most 0.007 in every band, for every version. The biases (sr-1):
+
+| nm | p2_base | p2_kappa1 | p2_fullrange | p2_h2o_rep | p2_all |
+|---|---|---|---|---|---|
+| 412 | -0.00087 | -0.00089 | -0.00092 | -0.00091 | -0.00098 |
+| 443 | -0.00167 | -0.00154 | -0.00151 | -0.00188 | -0.00178 |
+| 490 | +0.00111 | +0.00120 | +0.00130 | +0.00081 | +0.00098 |
+| 560 | +0.00082 | +0.00084 | +0.00089 | +0.00081 | +0.00079 |
+| 620 | -0.00012 | +0.00004 | +0.00006 | -0.00015 | -0.00003 |
+| 667 | -0.00019 | -0.00015 | -0.00011 | -0.00018 | -0.00018 |
+| 779 | +0.00021 | +0.00021 | +0.00017 | +0.00018 | +0.00017 |
+| 865 | +0.00039 | +0.00039 | +0.00036 | +0.00038 | +0.00037 |
+
+- MAPD: kappa1 and fullrange are 1-4 points worse at 412-620 nm. fullrange and all are 8-20 points better at
+  779-865 nm.
+- Median residual band depth at the station (sr-1):
+
+| band (nm) | p2_base | p2_kappa1 | p2_fullrange | p2_h2o_rep | p2_all |
+|---|---|---|---|---|---|
+| 687 (O2-B) | -7.6e-5 | -5.9e-5 | -4.3e-5 | -2.3e-4 | -2.3e-4 |
+| 720.5 (H2O) | -1.5e-4 | -2.5e-4 | -2.8e-4 | -3.9e-5 | -1.4e-4 |
+| 763.7 (O2-A) | +2.5e-4 | +2.5e-4 | +2.5e-4 | +2.5e-4 | +2.1e-4 |
+| 816.6 (H2O) | +5.1e-4 | +3.7e-4 | +3.7e-4 | +6.5e-4 | +5.1e-4 |
+| 1268 (O2) | +5.9e-4 | +9.8e-4 | +9.7e-4 | +5.9e-4 | +9.5e-4 |
+
+**Reading:**
+
+- **H1 / H3 (kappa = 1, fullrange table):** the inconsistency is real in the code, but correcting it this way does not
+  improve the products.
+  - Rrs rises by 1-2e-4 sr-1 at 443-620 nm, which helps where the bias is negative (443, 620) and hurts where it is
+    positive (490-560).
+  - The TCWV gets worse: bias -0.7 -> -1.7 (kappa1) and -2.5 kg m-2 (fullrange), r 0.75 -> 0.70 and 0.64. fullrange
+    reproduces the phase-0 result (-0.8 -> -2.5, r 0.74 -> 0.63).
+  - The O2 1268 nm residual grows from 5.9e-4 to 9.7e-4 sr-1.
+  - A fix would need gas-specific coupling outside the windows, with the 900-990 nm part of the default table kept.
+- **H2 (representative H2O):** the TCWV goes from 0.95 to 1.56 times AERONET (median ratio of the retrievals 1.56,
+  p10-p90 0.96-2.05), with a better correlation (r 0.75 -> 0.86) and a slightly better AOT.
+  - Not a wiring bug. Synthetic spectra over the fit window (931-1060 nm, EnMAP-like bands, linear surface,
+    direct-beam fit) give x1.36 from the model alone, at air masses 2.2 and 3.0. The coupled path term of the real
+    fit adds the rest. At 940 nm alone the factor is 1.18-1.25 (10-20 kg m-2).
+  - The representative transmittance is the more correct use of REPTRAN. Yet mean_tau, which should then be about
+    27 % low, agrees with AERONET within 5 %. So either a compensating error exists elsewhere (spectral calibration,
+    band response, coupling, REPTRAN H2O absorption itself), or the representative table is off.
+  - Next: check H2O absorption over 931-1060 nm against line by line (HITRAN) or the SOS-ABS CKD, for both models.
+- **Blue Rrs:** the -1.7e-3 sr-1 bias at 443 nm is not explained by any of these fixes.
+- **Decision:** none of the fixes is adopted; the defaults stay (kappa 0.35, `gas_coupling_ppld.csv`, mean_tau). Section 7 revises the H2 part of this reading.
+
+**Related check, NO2 (2026-12-21):** hGRS applies the direct-beam transmittance of the total CAMS NO2 column to the
+whole signal. The SOS-ABS NO2 runs behind gasabs 0.5.0 `NO2Coupling` (branch `feature/no2-coupling`, 51de7af) show that
+this makes rho_w too **high**: +1.4-2.7e-3 at 412 nm and +0.8-1.4e-3 at 443 nm per 1e16 molec cm-2 of tropospheric NO2
+in 0-1 km (maritime aerosol, SZA 20-55; urban up to 3.8e-3; up to 1.9e-2 at SZA 70). With `NO2Coupling` the error drops
+to 1-2e-5.
+
+- At the matchups, the CAMS tropospheric excess above 3e15 molec cm-2 is largest at Kemigawa_Offshore (median 1.9e16),
+  then Thornton_C-power, Chesapeake_Bay and AAOT (2.5-4e15, AAOT up to 1.15e16).
+- Implied bias at 412 nm: about +1.1-1.5e-3 sr-1 in Rrs at Kemigawa and about +2e-4 sr-1 at the US and AAOT sites.
+- So NO2 cannot explain the low blue Rrs: fixing it lowers the blue further.
+- The gasabs NO2 optical thickness is 4-8 % below the SOS-ABS CKD (Bogumil cross sections) at 380-510 nm, a minor
+  effect.
+
+## 7. H2O absorption against line by line, 931-1060 nm (2026-12-23)
+
+The p2 result left open which H2O absorption is right. H2OReptran was checked against libRadtran uvspec with
+REPTRAN (gasabs tests), which uses the same data, so it is not an independent reference. This section builds one from
+HITRAN.
+
+**Reference:** `validation/gas_audit/h2o_lbl_tau.py`, the method of gasabs `make_o2_lbl_lut.py`:
+
+- HITRAN lines of all the H2O isotopologues, 909-1081 nm (32 210 lines over 9350-10800 cm-1), fetched with HAPI;
+- Voigt profiles with air and self broadening, wings of 25 cm-1, step 0.005 cm-1, vacuum wavenumbers;
+- AFGL US standard profile, 0-25 km in 25 layers, scaled to 20 kg m-2;
+- no continuum; self broadening computed at 20 kg m-2, then the optical thickness scaled linearly with the column.
+
+`validation/gas_audit/h2o_lbl_compare.py` averages exp(-m tau) in the cells of the gaseous LUT and convolves with
+EnMAP-like Gaussian bands (931-1061 nm every 10 nm, FWHM 11 nm). It then fits line-by-line spectra with each model,
+`Twv(W) (a wl + b)` over 931-1061 nm, as the direct-beam fit of hGRS (without the coupled path term).
+
+**Band transmittance:** absorbed fraction of each model divided by line by line, W = 20 kg m-2, air mass 2.2:
+
+| band (nm) | 931 | 941 | 951 | 961 | 971 | 981 | 991 | 1001-1031 |
+|---|---|---|---|---|---|---|---|---|
+| mean_tau | 1.10 | 1.09 | 1.10 | 1.16 | 1.19 | 1.19 | 1.07 | 0.90-0.96 |
+| representative | 1.02 | 1.04 | 1.02 | 1.00 | 1.00 | 0.98 | 0.94 | 0.88-0.95 |
+
+Beyond 1001 nm the absorption is weak (T > 0.98) and both models absorb less than line by line.
+
+**Column retrieved from line-by-line spectra (retrieved / true):**
+
+| true W (kg m-2) | 5 | 10 | 15 | 20 | 30 | 40 |
+|---|---|---|---|---|---|---|
+| mean_tau | 0.75 | 0.70 | 0.69 | **0.68** | 0.67 | 0.66 |
+| representative | 0.99 | 0.96 | 0.94 | **0.93** | 0.90 | 0.89 |
+
+- Air mass 3.0 gives the same within 0.01.
+- Shifting the line-by-line wavelengths by -0.27 nm (air instead of vacuum) changes the ratios by 0.005 or less.
+- The ratio of the two models, 0.93 / 0.68 = 1.37, matches the x1.36 of the synthetic test of section 6.
+
+**The AERONET-OC matchups split the same way by site** (p2, median ratio to AERONET):
+
+| site | n | representative | mean_tau |
+|---|---|---|---|
+| MVCO | 6 | 1.07 | 0.68 |
+| Kemigawa_Offshore | 2 | 0.94 | 0.57 |
+| Thornton_C-power | 1 | 1.05 | 0.68 |
+| Chesapeake_Bay | 17 | 1.41 | 1.07 |
+| AAOT | 18 | 1.63 | 0.91 |
+| Bahia_Blanca | 5 | 1.90 | 1.52 |
+| RdP-EsNM | 3 | 4.14 | 4.77 |
+
+- At the clear-water sites the representative model agrees with AERONET, and mean_tau is low by about the 32 % that
+  line by line predicts.
+- At the turbid sites both models are too high.
+- Over all the matchups, the excess (representative / AERONET) correlates with Rrs(865) (r = 0.39), not with the
+  column (r = -0.30) or the AOT (r = -0.19).
+
+**Reading:**
+
+- H2 holds: mean_tau absorbs 9-19 % too much in the 931-981 nm bands, and the TCWV it retrieves is about 32 % low.
+- Its agreement with AERONET (within 5 %) was a compensation: its -32 % offsets a positive error of the retrieval that
+  grows with the water brightness.
+- Hypothesis for that error, not tested: liquid water absorbs strongly around 970-1000 nm. Over bright, turbid
+  water, the water-leaving signal has a dip there that the linear surface term `a wl + b` cannot follow, and the fit
+  takes it for water vapour.
+- Next:
+  - test a surface term with liquid-water absorption, or a narrower fit window, on the turbid sites (done: section 8;
+    the non-negative surface matters more than liquid water);
+  - then switch to `h2o_model: representative`. The switch alone would make the TCWV too high over turbid water.
+
+**Limits:**
+
+- No water-vapour continuum. It is smooth and small at 940 nm (tau about 0.01 at 20 kg m-2), and the linear surface
+  term mostly takes it up.
+- Gaussian bands, not the EnMAP spectral responses.
+- Direct-beam fit only, without the coupled path term of the hGRS fit.
+- The line-by-line table (`h2o_lbl_tau.nc`, 5.6 MB) is not committed; `h2o_lbl_tau.py` rebuilds it in about 7 min.
+
+## 8. Surface term of the water vapour fit, turbid sites (2026-12-23)
+
+Section 7 left a positive TCWV error over turbid water, which grows with the water brightness. This section tests
+whether the surface term of the fit causes it. The test is offline: the fit was rerun outside hGRS on the station TOA
+spectra.
+
+**Setup:** `validation/gas_audit/wv_surface_test.py`:
+
+- EnMAP TOA spectra at the stations (`closure/ENMAP01*.nc` of the AERONET-OC validation). The matchups kept are the 60
+  that have an AERONET TCWV and a TOA standard deviation at 865 nm below 15 %.
+- Model fitted over 931-1060 nm: `T_atm(W) c wl^-n + T_w(W) s(wl)`, divided by the direct transmittance of the other
+  gases. The transmittances come from `hgrs.gas_coupling.GasTransmittance` (hGRS b70f7c4, kappa 0.35, `path_length`)
+  and are convolved with Gaussian bands at the product FWHM.
+- Path reflectance `c wl^-n` with c and n free. hGRS instead uses `k R_path` from the LUT, so the `linear` column is
+  not the p2 result.
+- Surface terms `s`:
+  - `linear`: `a wl + b`, as in hGRS by default;
+  - `lin_nonneg`: the line between its values at the two ends of the window, both >= 0, as in hGRS
+    `water_vapor: surface: non_negative`;
+  - `flat`: a constant >= 0;
+  - `water`: `A / (a_w + c)`, with A and c >= 0. Here a_w is the pure-water absorption of Roettgers et al. (20 C),
+    averaged in the bands. It is the turbid-water NIR shape, Rrs ~ bb / a with bb flat;
+  - `water_g`: `g + A / (a_w + c)`, which adds a flat glint or foam term.
+
+**TCWV against AERONET (60 matchups):**
+
+| surface term | representative: median ratio [p25, p75] | RMSD (kg m-2) | r | mean_tau: median ratio [p25, p75] | RMSD | r |
+|---|---|---|---|---|---|---|
+| linear | 1.98 [1.57, 3.10] | 23.8 | 0.60 | 1.59 [0.98, 3.10] | 20.1 | 0.46 |
+| lin_nonneg | 1.27 [0.97, 1.53] | 10.3 | 0.93 | 0.78 [0.63, 1.01] | 5.8 | 0.92 |
+| flat | 1.23 [0.88, 1.49] | 8.4 | 0.93 | 0.73 [0.63, 0.95] | 6.1 | 0.90 |
+| water | 1.30 [0.95, 1.59] | 11.5 | 0.89 | 0.93 [0.71, 1.22] | 7.0 | 0.90 |
+| water_g | 1.25 [0.98, 1.49] | 7.8 | 0.94 | 0.79 [0.63, 0.95] | 5.7 | 0.90 |
+
+The median fit residual is 1.0-1.4e-4 for all the terms, so the TOA data cannot tell them apart.
+
+**By site (representative, median ratio to AERONET, sorted by TOA reflectance at 865 nm):**
+
+| site | n | rho865 | linear | lin_nonneg | flat | water | water_g |
+|---|---|---|---|---|---|---|---|
+| Kemigawa_Offshore | 3 | 0.012 | 3.07 | 1.07 | 1.22 | 1.30 | 1.19 |
+| MVCO | 9 | 0.013 | 2.07 | 0.83 | 1.31 | 1.35 | 1.31 |
+| Banana_River | 4 | 0.013 | 2.43 | 1.50 | 1.25 | 1.25 | 1.30 |
+| Bahia_Blanca | 10 | 0.014 | 2.64 | 1.08 | 0.89 | 0.91 | 0.91 |
+| Chesapeake_Bay | 19 | 0.015 | 1.66 | 1.43 | 1.29 | 1.40 | 1.38 |
+| AAOT | 9 | 0.020 | 1.79 | 1.22 | 1.25 | 1.32 | 1.32 |
+| RdP-EsNM | 3 | 0.027 | 6.79 | 0.63 | 0.32 | 0.87 | 0.87 |
+| South_Greenbay | 2 | 0.031 | 1.93 | 1.33 | 1.26 | 1.26 | 1.26 |
+| Lake_Okeechobee | 1 | 0.031 | 6.83 | 0.24 | 0.00 | 0.71 | 0.71 |
+
+**Reading:**
+
+- **The free linear term causes most of the error.** With the linear term, the slope is free to go negative across
+  the window. The fit then trades surface slope for water vapour, and the TCWV is 2-7 times AERONET. Making the surface
+  non-negative (or flat) halves the ratio and raises r from 0.60 to 0.93. The p2 fit, with `k R_path` fixed in shape,
+  is less extreme (1.56 with representative) but has the same weakness.
+- **Liquid-water absorption matters only at the brightest sites.** `water` and `water_g` change the result clearly
+  only at RdP-EsNM and Lake_Okeechobee, where `flat` and `lin_nonneg` fall to 0-0.6 times AERONET. Elsewhere they
+  are within about 0.1 of `flat`. So the hypothesis of section 7 is a second-order effect.
+- **With mean_tau, a constrained surface makes the TCWV low:** 0.73-0.79 times AERONET, about the 0.68 that line by
+  line predicts (section 7). `water` gives 0.93 only through its extra freedom. This supports section 7: mean_tau's
+  agreement in p2 was a compensation by the linear term.
+- **With representative, about x1.25 remains** with every constrained term, also at the clear sites (MVCO 1.31,
+  Kemigawa 1.19 with `water_g`). The free path shape `c wl^-n` may take up part of the absorption. *Corrected
+  2026-12-28:* this section first blamed the ppld coefficients, as fitted with mean_tau. They are not tied to an H2O
+  model, and the gasabs coupling agrees with SOS-ABS (section 10).
+- **Next:**
+  - run p3 in hGRS: `p3_rep_nonneg` (`h2o_model: representative`, `water_vapor: surface: non_negative`) and the
+    control `p3_nonneg` (mean_tau, non_negative) (done: section 9);
+  - check the coupling against SOS-ABS (done: section 10, not the cause).
+
+**Limits:**
+
+- Offline fit, with a free path shape. The `k R_path` path term and the bounds of hGRS are not used.
+- Gaussian bands, as in section 7.
+- 60 matchups. The turbid sites with the largest effect (RdP-EsNM, Lake_Okeechobee) have 1-3 matchups each.
+- The outputs (`wv_surface_<model>.csv`) are not committed. The script rebuilds them in about 6 min per model.
+
+## 9. Validation of the non-negative surface in hGRS (run p3, 2026-12-28)
+
+Run p3 tests the result of section 8 in hGRS itself, with the `k R_path` path term and the hGRS bounds.
+
+**Setup:**
+
+- Same code, pins and matchups as p2 (section 6): hGRS b70f7c4, gasabs 0.4.1 (403a717), aeronet_oc_db 91c4633;
+  106 matchups, 103 processed, 61 passing the QC (the same set as p2).
+- Versions:
+  - `p3_nonneg`: `water_vapor: surface: non_negative`, mean_tau. It is the control.
+  - `p3_rep_nonneg`: `water_vapor: surface: non_negative` and `product: h2o_model: representative`.
+- Configs and outputs: `/data/satellite/enmap/hgrs_validation` (`configs/p3_*.yml`, `README_p3.txt`, `compare_p3/`).
+
+**TCWV against AERONET (61 matchups):**
+
+| version | H2O model | surface | bias (kg m-2) | RMSD | r | slope | median ratio |
+|---|---|---|---|---|---|---|---|
+| p2_base | mean_tau | linear | -0.71 | 9.8 | 0.75 | 0.86 | 0.95 |
+| p2_h2o_rep | representative | linear | +9.35 | 13.9 | 0.86 | 1.20 | 1.56 |
+| p3_nonneg | mean_tau | non_negative | -3.38 | **6.5** | 0.91 | 1.04 | 0.71 |
+| p3_rep_nonneg | representative | non_negative | +2.10 | 10.1 | **0.94** | 1.44 | 1.17 |
+
+**By site (median ratio to AERONET):**
+
+| site | n | p2_base | p2_h2o_rep | p3_nonneg | p3_rep_nonneg |
+|---|---|---|---|---|---|
+| MVCO | 6 | 0.68 | 1.07 | 0.60 | 0.99 |
+| Kemigawa_Offshore | 2 | 0.57 | 0.94 | 0.57 | 0.93 |
+| Thornton_C-power | 1 | 0.68 | 1.05 | 0.57 | 0.92 |
+| Banana_River | 4 | 0.81 | 1.49 | 0.56 | 0.82 |
+| Chesapeake_Bay | 17 | 1.07 | 1.41 | 0.82 | 1.23 |
+| AAOT | 18 | 0.91 | 1.63 | 0.81 | 1.30 |
+| South_Greenbay | 2 | 1.18 | 2.17 | 0.97 | 1.50 |
+| Bahia_Blanca | 5 | 1.52 | 1.90 | 0.65 | 0.89 |
+| RdP-EsNM | 3 | 4.77 | 4.14 | 0.45 | 0.59 |
+
+Lake_Erie, Lucinda and Venise have one matchup each (p3_rep_nonneg 1.77, 1.95, 1.75).
+
+**Other products:**
+
+- AOT550 RMSD: 0.053 (p2_base, p3_nonneg), 0.051 (p2_h2o_rep, p3_rep_nonneg).
+- Rrs: RMSD within 6e-5 sr-1 of p2_base in every band. The biases move by less than 4e-5 sr-1, except at 490 nm
+  (+1.1e-3 -> +7.5e-4 sr-1 with representative, as in p2).
+- Residual band depth at the station, mean absolute value (sr-1):
+
+| band (nm) | p2_base | p2_h2o_rep | p3_nonneg | p3_rep_nonneg |
+|---|---|---|---|---|
+| 687 (O2-B) | 2.2e-4 | 3.1e-4 | 2.2e-4 | 2.8e-4 |
+| 720.5 (H2O) | 7.3e-4 | 6.0e-4 | 5.6e-4 | 4.9e-4 |
+| 816.6 (H2O) | 1.18e-3 | 1.17e-3 | 0.59e-3 | 0.68e-3 |
+| 1268 (O2) | 6.6e-4 | 6.7e-4 | 6.9e-4 | 7.0e-4 |
+
+**Reading:**
+
+- **The non-negative surface removes most of the turbid-water excess** in hGRS too: RdP-EsNM from 4.1-4.8 to
+  0.45-0.59 times AERONET, Bahia_Blanca from 1.5-1.9 to 0.65-0.89. r rises from 0.75-0.86 to 0.91-0.94. The
+  816.6 nm residual band depth is halved.
+- **The mean_tau compensation is confirmed.** With the surface constrained, mean_tau gives 0.71 times AERONET, close
+  to the 0.68 of line by line (section 7). Its RMSD is the lowest because its error is mostly a scale factor.
+- **p3_rep_nonneg is right at the clear sites** (MVCO 0.99, Kemigawa 0.93, Thornton 0.92), as line by line predicts
+  (0.93).
+- **It is still too high where the column is large** (AAOT 1.30, Chesapeake 1.23, South_Greenbay 1.50; slope 1.44).
+  This is the x1.25 of section 8. Its RMSD (10.1 kg m-2) is no better than p2_base despite r 0.94.
+- Rrs and AOT do not change in a meaningful way: the TCWV change moves the correction of the water-vapour bands only.
+- **Decision:** no default changed yet. `representative` + `non_negative` is the physically consistent pair, but its
+  slope must be fixed first.
+- **Next:** section 10 rules out the coupling of the 931-990 nm window. A refit of `gas_coupling_ppld.csv` "with the
+  representative model", proposed here first, is not needed: the fit does not use REPTRAN.
+
+## 10. Coupled water-vapour transmittances against SOS-ABS, 931-990 nm (2026-12-28)
+
+Sections 8 and 9 leave a TCWV about 1.2-1.3 times AERONET with `representative`. They blamed the ppld coefficients,
+as fitted with mean_tau. That premise is wrong:
+
+- `gas_coupling_ppld.csv` is fitted by radcalnet_oc `scripts/sos_abs_coupling/ppld.py` on the SOS-ABS coupled
+  simulations only (set v2, CKD 5 cm-1). Each CKD interval is a sum of exponentials, Tg(m) = sum a_j exp(-tau_j m),
+  and the fit gives eta and s2 of the path distribution, T_X = sum a_j (1 + s2 eta m tau_j)^(-1/s2). No REPTRAN H2O
+  model enters the fit.
+- With `representative`, gasabs applies that path model at each REPTRAN representative wavelength before the band
+  average (`H2OReptran.transmittance_path_length`), the same monochromatic assumption as the fit.
+- A refit "with representative" would give the same table. The gasabs docstring of `TermTransmittance`
+  (`h2o_model`: "The coefficient table was fitted with the mean optical thickness") and the README line that says the
+  same are misleading and should be reworded.
+
+This section checks the coupling itself against SOS-ABS.
+
+**Method:** `validation/gas_audit/ppld_sos_check.py`:
+
+- SOS-ABS set v2 over 890-990 nm, the end of the simulated range: H2O 5, 20, 40 kg m-2; SZA 20-70; AOT 0.05-0.4;
+  VZA 5, 15, 30 deg, azimuth 90 and 180; albedo 0.03 and 0.1. 378 cases.
+- EnMAP-like Gaussian bands, FWHM 8 nm, centres 935-970 nm.
+- Coupling factor per band and term, F = ln T_term / ln T_dir, from SOS-ABS (T_atm = R0_abs / R0_noabs,
+  T_w = dR_abs / dR_noabs, T_dir = CKD direct beam) and from gasabs at the same W, air mass and AOT.
+- CKD and REPTRAN absorb differently (at 955 nm, W 20, air mass 2, the SOS-ABS band transmittance is 0.28 against 0.34), so a direct comparison of the spectra would
+  mix the absorption and the coupling. The TCWV effect of the coupling alone is therefore computed on synthetic
+  spectra: gasabs direct transmittance raised to the SOS-ABS factors, y = Tdir(W)^F_atm R0 + Tdir(W)^F_w dR, fitted
+  with the gasabs coupled model `T_atm(W) k R0 + T_w(W) s(wl)` (k free, linear or non-negative s).
+  W_ret / W_true = 1 means the gasabs coupling is right.
+
+**Coupling factors (median):**
+
+- Water-leaving term: SOS-ABS 1.006-1.032, gasabs 1.008-1.031. They agree.
+- Path term: SOS-ABS 0.39-0.59, gasabs 0.42-0.63 with `representative`, 0.40-0.61 with mean_tau. gasabs is a little
+  low at SZA 20 (0.45 against 0.59) and a little high at SZA 70 and AOT 0.4.
+
+**TCWV retrieved / true, coupling error only (non-negative surface; the linear surface gives the same within 0.01):**
+
+| AOT | W = 5 | W = 20 | W = 40 |
+|---|---|---|---|
+| 0.05 | 1.01 | 1.02 | 1.00 |
+| 0.15 | 1.02 | 1.01 | 0.94 |
+| 0.40 | 0.98 | 0.97 | 0.80 |
+
+- Over all the cases, `representative`: median 1.00, p10-p90 0.83-1.05. mean_tau: median 1.04, p10-p90 0.98-1.16.
+- The error is negative at large W and AOT (path term over-absorbed), the opposite sign of the AERONET excess.
+
+**Reading:**
+
+- The coupling of gasabs is right within a few percent in the 931-990 nm window, and does not explain the x1.2-1.3
+  of `representative`, nor the slope 1.44 of p3_rep_nonneg.
+- Candidates left, not tested:
+  - 990-1060 nm, outside the SOS-ABS range and the ppld windows: the path term keeps the direct-beam transmittance
+    there, which over-absorbs, so W would come out low, not high. A small effect (T > 0.98).
+  - The EnMAP band centres and responses (Gaussian bands everywhere in sections 7-10).
+  - The AERONET TCWV itself.
+  - The path reflectance of hGRS (aerosol model, `k R_path`) and the AOT retrieved before the water vapour.
+
+**Limits:**
+
+- SOS-ABS stops at 990 nm; the hGRS fit runs to 1060 nm.
+- One aerosol model, one H2O profile, a rough surface at 5 m/s; the glint stays in R0 (glint angle > 30 deg).
+- Synthetic spectra built with the gasabs absorption: the test checks the coupling, not the absorption model.
+- The outputs (`check2_<model>.csv`) are not committed. The script rebuilds them in about 3 min per model.
