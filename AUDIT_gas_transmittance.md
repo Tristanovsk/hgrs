@@ -5,8 +5,9 @@ Code: hGRS `develop` 2.2.1, 7f7ea80, read in a detached worktree at that commit.
 processed. Section 6 adds the end-to-end validation of the fixes against AERONET-OC (run p2, 2026-12-22).
 Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
 vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), section 10
-checks the coupled water-vapour transmittances against SOS-ABS, and section 11 the EnMAP band responses of the
-water vapour fit (2026-12-28).
+checks the coupled water-vapour transmittances against SOS-ABS, section 11 the EnMAP band responses of the
+water vapour fit, and section 12 compares the TCWV with CAMS and reviews the water vapour results critically
+(2026-12-28).
 
 Sources read:
 
@@ -884,6 +885,8 @@ mean_tau gives the same sensitivity (W / W(nominal) 0.79-1.26 for -1 to +1 nm).
   the absorption-model error, and this is one more sign that the representative model is right (section 7).
 - The FWHM matters less: +-10 % changes W by -3 to +2 %.
 - Candidates left: the AERONET TCWV itself, and the path reflectance and AOT of hGRS retrieved before the water vapour.
+  *Section 12: AERONET is 7 % below CAMS, which accounts for part of the excess; the rest is a trend with the column
+  or the air mass.*
 
 **Limits:**
 
@@ -891,3 +894,97 @@ mean_tau gives the same sensitivity (W / W(nominal) 0.79-1.26 for -1 to +1 nm).
 - Offline fit with a free path shape, as in section 8.
 - The two calibrations cover different sites, so their TCWV ratios (1.30 and 1.15) cannot be compared directly.
 - The outputs (`srf_<model>.csv`) are not committed. The script rebuilds them in about 3 min per model.
+
+## 12. TCWV against CAMS, and a critical look at the water vapour results (2026-12-28)
+
+Sections 6-11 take AERONET-OC as the TCWV truth. This section adds a second reference, CAMS, and then looks
+critically at what sections 6-12 can and cannot conclude.
+
+**Method:** `validation/gas_audit/tcwv_cams.py`:
+
+- CAMS TCWV from the forecast file of each matchup (0.4 deg, 3 h), nearest grid point and time, as hGRS reads it.
+  Bilinear interpolation in space and linear in time agrees where it works (48 of the 61 matchups; ratio 1.000,
+  RMSD 0.95 kg m-2). It fails on the daily files of 2025-2026.
+- The 61 QC matchups of p2/p3, with AERONET-OC TCWV and the hGRS TCWV of p2_base, p2_h2o_rep, p3_nonneg and
+  p3_rep_nonneg.
+- Air mass 1/cos(SZA) + 1 (EnMAP views near nadir); Rrs(667) of AERONET-OC as turbidity indicator.
+
+**AERONET against CAMS:** median ratio 0.93 (p25-p75 0.81-0.96), bias -2.5 kg m-2, RMSD 4.9 kg m-2, r 0.94,
+slope 0.95. The ratio does not depend on the column (0.94, 0.89 and 0.94 below 15, at 15-25 and above 25 kg m-2).
+Most sites are at 0.84-0.96; Kemigawa_Offshore, Lucinda and Venise at 0.99-1.01; MVCO lowest at 0.73.
+
+**hGRS against both references (61 matchups):**
+
+| version | / CAMS: median [p25, p75] | RMSD | r | slope | / AERONET: median | RMSD | r | slope |
+|---|---|---|---|---|---|---|---|---|
+| p2_base | 0.83 [0.68, 1.13] | 10.6 | 0.69 | 0.80 | 0.95 | 9.8 | 0.75 | 0.86 |
+| p2_h2o_rep | 1.40 [1.00, 1.70] | 13.4 | 0.79 | 1.11 | 1.56 | 13.9 | 0.86 | 1.20 |
+| p3_nonneg | 0.66 [0.47, 0.81] | 9.8 | 0.81 | 0.95 | 0.71 | 6.5 | 0.91 | 1.04 |
+| p3_rep_nonneg | 1.02 [0.65, 1.34] | 10.9 | 0.86 | 1.35 | 1.17 | 10.1 | 0.94 | 1.44 |
+
+**p3_rep_nonneg by CAMS column:**
+
+| CAMS (kg m-2) | n | air mass | / CAMS | / AERONET | AERONET / CAMS |
+|---|---|---|---|---|---|
+| < 15 | 23 | 2.89 | 0.78 | 0.89 | 0.94 |
+| 15-25 | 18 | 2.30 | 1.01 | 1.14 | 0.89 |
+| >= 25 | 20 | 2.10 | 1.25 | 1.36 | 0.94 |
+
+**What explains ln(p3_rep_nonneg / CAMS):**
+
+| predictors | coefficients | R2 |
+|---|---|---|
+| ln W | +0.37 | 0.16 |
+| air mass M | -0.54 | 0.17 |
+| Rrs(667) | -34 sr | 0.17 |
+| ln W + M | +0.20, -0.34 | 0.19 |
+| ln W + M + Rrs(667) | +0.14, -0.26, -25 sr | 0.26 |
+
+- ln W and M are correlated (r = -0.73): low columns come with a low Sun (winter, high latitude).
+- Within sites the trend with ln W remains: +0.35 at AAOT (n 18, 6-38 kg m-2), +0.30 at Chesapeake_Bay (n 17, 5-53),
+  but -0.06 at Bahia_Blanca (n 5) and +1.49 at MVCO (n 6).
+- The slope of p3_rep_nonneg on CAMS is robust: 1.35 (OLS), 1.30 without the three single-matchup sites (Lucinda,
+  Venise, Lake_Erie, the most extreme), 1.37 as the median of the pairwise slopes.
+
+**Reading:**
+
+- About 7 points of the x1.17 of p3_rep_nonneg against AERONET are the AERONET-CAMS offset. Against CAMS the median
+  is 1.02.
+- The remaining error is a trend, about x0.8 at low columns and x1.25 at high ones, seen against both references.
+  Neither reference has such a trend against the other, so it comes from the hGRS retrieval.
+
+**Critical look:**
+
+1. **CAMS is not the truth either.** It is a forecast at 0.4 deg, and at coastal stations the grid cell mixes land and
+   sea. AERONET and CAMS differ by 7 % with r 0.94, and nothing here says which one is right. AERONET is the
+   measurement at the station, so it should stay the primary reference. CAMS mainly tells us that the AERONET scale
+   is not obviously wrong by more than about 10 %, and that the trend is not in AERONET.
+2. **"Right on average" is not a validation.** The median of 1.02 against CAMS is the balance of x0.78 and x1.25. By
+   RMSD against CAMS, no variant beats the default: p2_base 10.6, p3_rep_nonneg 10.9, p3_nonneg 9.8 kg m-2. All the
+   gains of p3 are in the correlation, not in the error.
+3. **The trend may be an air-mass trend, not a column trend.** M explains as much as ln W, and the two cannot be
+   separated with these 61 matchups (R2 0.16-0.19). The within-site trends do not settle it: at AAOT and Chesapeake
+   Bay the column also follows the season, hence the Sun. Section 9 reads it as an error at large
+   columns; that is not established.
+4. **Most of the error is scatter, not bias.** The three predictors together explain 26 % of the variance. The hGRS
+   RMSD (about 10 kg m-2) is twice the AERONET-CAMS RMSD (4.9 kg m-2). Precision matters more than the choice of
+   H2O model for the TCWV product.
+5. **The non-negative surface over-corrects at bright water.** The turbidity coefficient is now negative: RdP-EsNM
+   0.57-0.59, Bahia_Blanca 0.67-0.89 against both references. The non-negative line removes the free slope that made
+   the linear surface absorb (section 8), but it cannot follow a surface that really decreases with wavelength.
+6. **The offline tests of sections 8 and 11 are proxies.** They use a free path shape and Gaussian bands; they gave
+   x1.27 where hGRS gives x1.17 against AERONET. Section 8 also got the cause wrong at first (the ppld coefficients,
+   corrected in section 10). Their conclusions on the surface term and the band centres hold in direction; their
+   magnitudes should not be quoted as hGRS results.
+7. **Small numbers.** Two sites (AAOT, Chesapeake_Bay) hold 35 of the 61 matchups, and four sites have one matchup
+   each. The per-site ratios of sections 7-12 rest on 1-6 matchups outside these two.
+
+**Decision:** the case for `h2o_model: representative` holds on physics (section 7: line by line) and on correlation
+(r 0.94 against AERONET, 0.86 against CAMS). The case against switching the default now is the RMSD, which does not
+improve, and the unexplained trend. Keep the defaults until the trend is understood.
+
+**Next:**
+
+- Separate the air mass from the column: synthetic retrievals at fixed W over SZA 20-70 with the hGRS fit, then the
+  fixed-AOT rerun (AOT from AERONET) on the matchups.
+- Report the TCWV against two references, with RMSD, in any later validation.
