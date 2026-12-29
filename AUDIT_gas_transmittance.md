@@ -8,7 +8,7 @@ vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (r
 checks the coupled water-vapour transmittances against SOS-ABS, section 11 the EnMAP band responses of the
 water vapour fit, section 12 compares the TCWV with CAMS and reviews the water vapour results critically
 (2026-12-28), and section 13 separates the air mass from the column with synthetic retrievals and tests the first
-guess of the fit (2026-12-29).
+guess of the fit, offline and in hGRS (run h15, 2026-12-29).
 
 Sources read:
 
@@ -1098,17 +1098,65 @@ This proxy is closer to hGRS than those of sections 8 and 11 (path term k R_path
   The cause is the tolerances: fitted to convergence, the same model gives one answer.
 - Converged, the linear surface is worse: RMSD 12.2 instead of 10.0 (mean_tau) and 16.3 instead of 12.7
   (representative). Part of the skill of the default (p2_base) is the CAMS first guess, kept by the early stop: a
-  hidden prior toward CAMS. This also weakens the comparison against CAMS of section 12 for p2_base.
+  hidden prior toward CAMS. This also weakens the comparison against CAMS of section 12 for p2_base. (In hGRS
+  this is not confirmed: moving the first guess away from CAMS does not raise the RMSD, see 13.3.)
 - The non-negative surface does not depend on the first guess, and it beats the converged linear surface for both
   models. Its result is the spectrum's.
 - It is a numerical bug of the linear option (H15 below), independent of the H2O model. It does not change the
-  decision of section 12, but it removes one argument for the default: its RMSD is in part borrowed from CAMS.
+  decision of section 12. Offline, it also removes one argument for the default, its RMSD being in part borrowed
+  from CAMS; 13.3 does not confirm that part in hGRS.
+
+### 13.3 First guess of the fit, in hGRS (run h15)
+
+**Method:** the p2_base configuration (mean_tau, linear surface) rerun on all the matchups with the CAMS first
+guess of the water vapour fit scaled by 0.5 (`h15_fg05`) and 1.5 (`h15_fg15`). The scale is a new setting,
+`water_vapor: first_guess_scale` (default 1.0, multiplies the CAMS column before the clip to [0.5, 59]), on the
+local hGRS branch `feature/wv-first-guess-scale` (e2b64a2 = b70f7c4 + the setting); gasabs 0.4.1, pinned
+worktrees. 103 products per version, the same 3 errors as p2_base and p3; the same 61 QC matchups as sections 9
+and 12. Files: `hgrs_validation/README_h15.txt`, `compare_h15/`.
+
+**TCWV against AERONET and CAMS (RMSD in kg m-2):**
+
+| version | first guess | / AERONET, median [p25, p75] | RMSD to AERONET | slope | / CAMS, median | RMSD to CAMS |
+|---|---|---|---|---|---|---|
+| h15_fg05 | 0.5 x CAMS | 0.92 [0.71, 1.20] | 9.3 | 0.95 | 0.81 | 10.7 |
+| p2_base | CAMS | 0.95 [0.76, 1.29] | 9.8 | 0.86 | 0.83 | 10.6 |
+| h15_fg15 | 1.5 x CAMS | 1.03 [0.84, 1.41] | 9.4 | 0.82 | 0.96 | 9.2 |
+
+(bias to AERONET -0.65, -0.71, +0.58 kg m-2; r 0.79, 0.75, 0.76.)
+
+**Change of W between the first guesses 0.5 and 1.5 x CAMS, at the station:**
+
+- median +1.24 kg m-2, median |dW| 1.45 kg m-2, median |dW| / W 0.08;
+- |dW| > 2 kg m-2 in 22 of 61 matchups (offline proxy: 32 of 61), at most 35 kg m-2 (Chesapeake_Bay);
+- first guess kept, (W(1.5) - W(0.5)) / W_CAMS: median 0.05, p75 0.20, p90 0.45 (offline: p75 0.31);
+- against p2_base: h15_fg05 median -0.09 kg m-2 (16 matchups beyond 2), h15_fg15 +0.95 (24 beyond 2);
+- per site, median dW: AAOT 1.67, Bahia_Blanca 3.63, Chesapeake_Bay 0.93, MVCO 0.79, RdP 1.18 kg m-2;
+- matchup by matchup, dW in hGRS and in the offline proxy correlate weakly (r 0.19).
+
+AOT550 is unchanged (RMSD 0.0526-0.0527); the Rrs RMSD stays within 9e-5 sr-1 of p2_base. The residual band
+depth at 816.6 nm (the 820 nm water vapour band, outside the fit window) moves with the first guess: 4.1e-4,
+5.1e-4 and 5.5e-4 sr-1 at the station for 0.5, 1 and 1.5 x CAMS.
+
+**Reading:**
+
+- H15 is confirmed in hGRS: the default result depends on an arbitrary starting point, by about +-5 % in the
+  median ratio (0.92 to 1.03) and by more than 2 kg m-2 in a third of the matchups.
+- It is somewhat smaller than offline (22 against 32 matchups beyond 2 kg m-2): the mega-pixel mean and the 5x5
+  smoothing of hGRS likely damp it. The proxy gives its size, not which matchups it hits (r 0.19).
+- The offline reading "the default's RMSD is in part borrowed from CAMS" does not hold in hGRS: moving the first
+  guess away from CAMS, either way, gives an RMSD to AERONET of 9.3-9.4 against 9.8. Against CAMS, the 1.5 x
+  version is even closer (9.2 against 10.6), so the closeness to CAMS of section 12 is not a prior inherited from
+  the first guess either.
+- The fix of H15 stays what it was; the RMSD gives no reason to keep the early stop.
 
 ### H15 - The linear water vapour fit stops before convergence and keeps part of the CAMS first guess [bug, MEDIUM]
 
 `_fit_water_vapor_coupled_block` (`surface: linear`, the default): `diff_step`, `xtol` and `ftol` 1e-2,
 `max_nfev` 40. On the station spectra the fit stops after 6-7 evaluations; W depends on the first guess (CAMS) by
-9 % in the median and more than 2 kg m-2 in half of the matchups (13.2). Fix: fit to convergence, as the
+9 % in the median and more than 2 kg m-2 in half of the matchups (13.2); in hGRS itself, the median ratio to
+AERONET goes from 0.92 to 1.03 between 0.5 and 1.5 x CAMS, and W moves by more than 2 kg m-2 in 22 of 61
+matchups, with no change in RMSD (13.3). Fix: fit to convergence, as the
 non-negative surface, or make `non_negative` the default; the converged linear surface alone is worse (RMSD 12.2
 against 10.0), so not without the non-negative surface.
 
@@ -1117,13 +1165,13 @@ against 10.0), so not without the non-negative surface.
 - Synthetic runs: no noise, path shape exact, one aerosol model, Gaussian bands, the ppld model as the true
   coupling, assumed turbid shapes; some turbid cases at W 40-50 hit the 60 kg m-2 bound.
 - Station runs: station spectrum, not the mega-pixel mean of hGRS; AERONET AOT, not the first-guess AOT of hGRS; the
-  other gases removed with fixed NO2 and CH4. The first-guess dependence should be confirmed in hGRS (the CAMS
-  first guess changed in a rerun of the matchups).
+  other gases removed with fixed NO2 and CH4. The first-guess dependence is confirmed in hGRS (13.3).
+- Run h15: only the linear surface with mean_tau, only two scales; the setting `first_guess_scale` is on a local
+  branch, not in hGRS.
 - The outputs (`wv_sza.csv`, `wv_first_guess.csv`) are not committed; the scripts rebuild them in a few minutes each.
 
 **Next:**
 
-- Confirm H15 in hGRS (rerun of the matchups with the CAMS first guess scaled by 0.5 and 1.5, or with the linear
-  fit converged), then the fixed-AOT rerun.
+- H15 confirmed in hGRS (13.3). Next: the fixed-AOT rerun.
 - For the trend: a surface term with liquid-water absorption on top of the non-negative line, tested on the
   synthetic turbid cases first, then on the station spectra.
