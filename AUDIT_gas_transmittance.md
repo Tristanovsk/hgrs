@@ -6,8 +6,9 @@ processed. Section 6 adds the end-to-end validation of the fixes against AERONET
 Section 7 checks the H2O absorption against HITRAN line by line, section 8 tests the surface term of the water
 vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (run p3, 2026-12-28), section 10
 checks the coupled water-vapour transmittances against SOS-ABS, section 11 the EnMAP band responses of the
-water vapour fit, and section 12 compares the TCWV with CAMS and reviews the water vapour results critically
-(2026-12-28).
+water vapour fit, section 12 compares the TCWV with CAMS and reviews the water vapour results critically
+(2026-12-28), and section 13 separates the air mass from the column with synthetic retrievals and tests the first
+guess of the fit (2026-12-29).
 
 Sources read:
 
@@ -985,6 +986,144 @@ improve, and the unexplained trend. Keep the defaults until the trend is underst
 
 **Next:**
 
-- Separate the air mass from the column: synthetic retrievals at fixed W over SZA 20-70 with the hGRS fit, then the
-  fixed-AOT rerun (AOT from AERONET) on the matchups.
+- Separate the air mass from the column: synthetic retrievals at fixed W over SZA 20-70 with the hGRS fit (done:
+  section 13; the air mass is not the cause, and the linear fit depends on its first guess), then the fixed-AOT
+  rerun (AOT from AERONET) on the matchups.
 - Report the TCWV against two references, with RMSD, in any later validation.
+
+## 13. Air mass against column, and the first guess of the fit (2026-12-29)
+
+Section 12 left the trend of the TCWV ratio open: it falls with the air mass and rises with the column, and the two
+are correlated at the matchups (r = -0.73). This section separates them with synthetic retrievals, then tests a
+weakness the synthetic runs showed: the dependence of the fit on its first guess.
+
+### 13.1 Synthetic retrievals at fixed column
+
+**Method:** `validation/gas_audit/wv_sza_test.py`.
+
+- Truth, independent of the hGRS tables:
+  - H2O absorption line by line (`h2o_lbl_tau.nc` of section 7), averaged in the cells of the gaseous LUT;
+  - coupling: the ppld path model of gasabs applied to the line-by-line optical thickness at 0.005 cm-1
+    (window H2O-940, 919.5-990 nm; direct beam beyond), the monochromatic assumption of the ppld fit, right within a
+    few percent against SOS-ABS (section 10);
+  - path reflectance of the hGRS TOA LUT (COAV_rh70, wind 2 m/s, VZA 5 deg, RAA 90 deg);
+  - surface: dark water (flat 5e-4), or turbid, A / (a_w + c), with c = 100 m-1 (Bahia_Blanca, Chesapeake_Bay in the
+    liquid-water fits of section 8) or 15 m-1 (RdP-EsNM), S(931 nm) = 0.005 or 0.015.
+- Retrieval: the residual functions and `least_squares` options of `hgrs_kernel` (p3 code, b70f7c4), the hGRS
+  tables of each `h2o_model`, the 13 EnMAP SWIR bands (Gaussian, centres and FWHM of the AAOT L1C), no noise, path
+  shape exact (only its scale k fitted).
+- Cases: SZA 20-70 deg (air mass 2.07-3.93), W 5-50 kg m-2, AOT 0.05 and 0.2: 336 per surface.
+
+**Dark water, W retrieved / true (representative, non-negative surface; median of the two AOTs):**
+
+| SZA (air mass) | W = 5 | W = 10 | W = 20 | W = 30 | W = 50 |
+|---|---|---|---|---|---|
+| 20 (2.07) | 1.10 | 1.08 | 1.06 | 1.04 | 1.00 |
+| 40 (2.31) | 1.12 | 1.09 | 1.06 | 1.04 | 1.01 |
+| 60 (3.00) | 1.06 | 1.03 | 1.02 | 1.00 | 0.96 |
+| 70 (3.93) | 1.01 | 0.99 | 0.97 | 0.95 | 0.91 |
+
+- mean_tau gives 0.63-0.82 over the same grid (section 7: 0.68 at W = 20).
+- Both levels match the matchups: p3_nonneg 0.71 against AERONET; p3_rep_nonneg 1.17 against AERONET, 1.02 against
+  CAMS.
+
+**The two groups of section 12:** low column and low Sun (W 10, air mass 2.89) and high column and high Sun (W 30,
+air mass 2.10), from a fit ln q = a + b ln W + c M per surface (bound hits at 60 kg m-2 left out):
+
+| surface | b (ln W) | c (M) | q(W 10, M 2.89) | q(W 30, M 2.10) | high / low |
+|---|---|---|---|---|---|
+| dark | -0.04 | -0.05 | 1.05 | 1.04 | **0.99** |
+| turbid, c 100, S 0.005 | +0.05 | -0.12 | 1.26 | 1.45 | 1.16 |
+| turbid, c 100, S 0.015 | -0.03 | -0.20 | 1.54 | 1.74 | 1.12 |
+| turbid, c 15, S 0.005 | +0.30 | +0.16 | 0.55 | 0.68 | 1.23 |
+| observed (p3_rep_nonneg / CAMS) | | | 0.78 | 1.25 | **1.60** |
+
+**Reading:**
+
+- The air mass is not the cause. Over dark water the absorption, the coupling and the fit of hGRS give a ratio that
+  falls by about 5 % per unit of air mass and slightly with the column: no trend between the two groups.
+- The turbid surfaces give the observed direction (x1.12-1.23), but less than half of it in log terms, with levels
+  from x0.55 to x1.74 depending on the assumed surface; the c = 15 case is low, as RdP-EsNM (0.57-0.59).
+- The surface term, through the liquid-water dip the non-negative line cannot follow, is then the likeliest source
+  of both the trend and the scatter. This gives liquid water more weight than section 8 did: on the station
+  spectra, the liquid-water term did not beat the non-negative line, but the synthetic runs show the error that
+  remains is of the size observed. The rest of the trend must come from scene properties that follow the season
+  (turbidity, aerosol), which these runs cannot show.
+- With the linear surface the synthetic retrievals were erratic (dark water 1.00-1.46), hit the 60 kg m-2 bound
+  at turbid surfaces, and changed by up to x8 with the first guess. Hence 13.2.
+
+### 13.2 First guess of the fit, on the station spectra
+
+hGRS starts the fit from the CAMS column, `[W_CAMS, 1, 0, 0]` with the linear surface. Its options for the linear
+surface are loose (`diff_step`, `xtol` and `ftol` 1e-2, `max_nfev` 40); the non-negative surface is fitted to
+convergence (`gtol` 1e-15, `max_nfev` 200).
+
+**Method:** `validation/gas_audit/wv_first_guess.py`, on the 61 QC matchups of section 12:
+
+- the hGRS residuals and options on the station spectra (closure/*.nc);
+- path reflectance of the TOA LUT with the closure aerosol mixture, the AERONET AOT and the station angles;
+- first guess W0 = CAMS (as hGRS), 0.5 and 1.5 x CAMS, 10 and 40 kg m-2;
+- a third variant, `tight`: the linear surface fitted with the options of the non-negative one.
+
+This proxy is closer to hGRS than those of sections 8 and 11 (path term k R_path from the LUT): from CAMS it gives
+1.00 (mean_tau, linear) against 0.95 for p2_base, 0.75 against 0.71 (p3_nonneg), 1.21 against 1.17
+(p3_rep_nonneg). Representative with the linear surface is the exception: 1.33 against 1.56 (p2_h2o_rep).
+
+**Change of W between the first guesses 0.5 and 1.5 x CAMS:**
+
+| fit | median nfev | \|dW\| > 2 kg m-2 | median \|dW\| / W | first guess kept, p75 |
+|---|---|---|---|---|
+| linear, hGRS options, mean_tau | 7 | 32 of 61 | 0.09 | 0.31 |
+| linear, hGRS options, representative | 6 | 23 of 61 | 0.08 | 0.16 |
+| linear, tight, both models | 16-18 | 2 of 61 | 0.00 | 0.00 |
+| non-negative, both models | 10-12 | 0-1 of 61 | 0.00 | 0.00 |
+
+("first guess kept": (W(1.5) - W(0.5)) / W_CAMS, 1 if the fit returned its first guess.)
+
+**W / AERONET by first guess, median, and RMSD to AERONET (kg m-2):**
+
+| fit | CAMS | 0.5 CAMS | 1.5 CAMS | 10 | 40 |
+|---|---|---|---|---|---|
+| mean_tau, linear (p2_base) | 1.00 / 10.0 | 0.82 / 9.7 | 1.06 / 10.6 | 0.88 / 10.8 | 1.22 / 14.6 |
+| mean_tau, linear tight | 1.00 / 12.2 | 0.96 / 12.1 | 1.01 / 12.6 | 0.97 / 12.2 | 1.13 / 15.4 |
+| mean_tau, non-negative | 0.75 / 7.1 | same | same | same | same |
+| representative, linear | 1.33 / 12.7 | 1.48 / 14.2 | 1.57 / 14.3 | 1.53 / 14.1 | 1.68 / 16.6 |
+| representative, linear tight | 1.59 / 16.3 | 1.59 / 16.4 | 1.62 / 16.3 | 1.59 / 16.4 | 1.64 / 18.3 |
+| representative, non-negative | 1.21 / 10.0 | same | same | same | same |
+
+**Reading:**
+
+- The linear fit of hGRS stops before it converges (6-7 evaluations) and keeps part of its first guess: in half of
+  the matchups W moves by more than 2 kg m-2 between 0.5 and 1.5 x CAMS, and in a quarter it keeps 16-31 % of it.
+  The cause is the tolerances: fitted to convergence, the same model gives one answer.
+- Converged, the linear surface is worse: RMSD 12.2 instead of 10.0 (mean_tau) and 16.3 instead of 12.7
+  (representative). Part of the skill of the default (p2_base) is the CAMS first guess, kept by the early stop: a
+  hidden prior toward CAMS. This also weakens the comparison against CAMS of section 12 for p2_base.
+- The non-negative surface does not depend on the first guess, and it beats the converged linear surface for both
+  models. Its result is the spectrum's.
+- It is a numerical bug of the linear option (H15 below), independent of the H2O model. It does not change the
+  decision of section 12, but it removes one argument for the default: its RMSD is in part borrowed from CAMS.
+
+### H15 - The linear water vapour fit stops before convergence and keeps part of the CAMS first guess [bug, MEDIUM]
+
+`_fit_water_vapor_coupled_block` (`surface: linear`, the default): `diff_step`, `xtol` and `ftol` 1e-2,
+`max_nfev` 40. On the station spectra the fit stops after 6-7 evaluations; W depends on the first guess (CAMS) by
+9 % in the median and more than 2 kg m-2 in half of the matchups (13.2). Fix: fit to convergence, as the
+non-negative surface, or make `non_negative` the default; the converged linear surface alone is worse (RMSD 12.2
+against 10.0), so not without the non-negative surface.
+
+**Limits:**
+
+- Synthetic runs: no noise, path shape exact, one aerosol model, Gaussian bands, the ppld model as the true
+  coupling, assumed turbid shapes; some turbid cases at W 40-50 hit the 60 kg m-2 bound.
+- Station runs: station spectrum, not the mega-pixel mean of hGRS; AERONET AOT, not the first-guess AOT of hGRS; the
+  other gases removed with fixed NO2 and CH4. The first-guess dependence should be confirmed in hGRS (the CAMS
+  first guess changed in a rerun of the matchups).
+- The outputs (`wv_sza.csv`, `wv_first_guess.csv`) are not committed; the scripts rebuild them in a few minutes each.
+
+**Next:**
+
+- Confirm H15 in hGRS (rerun of the matchups with the CAMS first guess scaled by 0.5 and 1.5, or with the linear
+  fit converged), then the fixed-AOT rerun.
+- For the trend: a surface term with liquid-water absorption on top of the non-negative line, tested on the
+  synthetic turbid cases first, then on the station spectra.
