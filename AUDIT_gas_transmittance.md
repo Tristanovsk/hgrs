@@ -9,7 +9,8 @@ checks the coupled water-vapour transmittances against SOS-ABS, section 11 the E
 water vapour fit, section 12 compares the TCWV with CAMS and reviews the water vapour results critically
 (2026-12-28), and section 13 separates the air mass from the column with synthetic retrievals and tests the first
 guess of the fit, offline and in hGRS (run h15, 2026-12-29), and section 14 gives the water vapour fit the
-AERONET AOT instead of the CAMS one (run fixaot, 2026-12-30).
+AERONET AOT instead of the CAMS one (run fixaot, 2026-12-30), and section 15 frees the spectral slope of the path
+term (run slope, 2026-12-30).
 
 Sources read:
 
@@ -1258,6 +1259,71 @@ AOT550 RMSD 0.0526 -> 0.0537 (mean_tau), 0.0508 unchanged (representative). The 
 
 **Next:**
 
-- For the trend and the AOT sensitivity: the path term with `path_slope: free`, and a surface term with
-  liquid-water absorption on top of the non-negative line, on the synthetic turbid cases first, then on the
-  station spectra.
+- For the trend and the AOT sensitivity: the path term with `path_slope: free` (done: section 15; worse, the
+  trend and the AOT sensitivity stay), and a surface term with liquid-water absorption on top of the non-negative
+  line, on the synthetic turbid cases first, then on the station spectra.
+
+## 15. Free spectral slope of the path term (2026-12-30)
+
+Section 14 left a hypothesis: with the non-negative surface, W follows the first-guess AOT because the fit can only
+scale the path reflectance (`k R_path`), not change its spectral shape. hGRS has an option for that,
+`water_vapor: path_slope: free` (non-negative surface only): the path term becomes `k R_path lambda^-dn`, with
+dn in `path_slope_limits` [-4, 4].
+
+**Method:** p3_rep_nonneg (representative, non-negative surface) with `path_slope: free`, with the AERONET AOT of
+section 14 (`fixaot_slope_rep_nonneg`) and, as a control, with the CAMS AOT (`slope_rep_nonneg`). Same code and
+pins as section 14 (bc09471, gasabs 0.4.1). 103 products per version, the same 3 errors as p2_base. Four
+`slope_rep_nonneg` matchups were killed at the 16 GB memory cap per product (kernel OOM, machine loaded) and rerun
+at 24 GB; all four passed. The comparison has 62 QC matchups (one more at Thornton_C-power, not in the CAMS
+table); the statistics below are on the 61 of sections 12-14. Files: `hgrs_validation/README_slope.txt`,
+`compare_slope/`.
+
+**TCWV against AERONET and CAMS** (all representative + non-negative; RMSD in kg m-2; slope: least squares of W
+against W_CAMS; last column: correlation of ln(W / W_CAMS) with the two-way air mass):
+
+| version | path slope | AOT | / AERONET, median [p25, p75] | RMSD to AERONET | RMSD to CAMS | slope | corr. with M |
+|---|---|---|---|---|---|---|---|
+| p3_rep_nonneg | fixed | CAMS | 1.17 [0.89, 1.41] | 10.1 | 10.9 | 1.35 | -0.41 |
+| fixaot_rep_nonneg | fixed | AERONET | 1.20 [0.96, 1.54] | 10.8 | 11.1 | 1.37 | -0.42 |
+| slope_rep_nonneg | free | CAMS | 1.30 [1.01, 1.61] | 12.9 | 13.0 | 1.41 | -0.39 |
+| fixaot_slope_rep_nonneg | free | AERONET | 1.33 [1.12, 1.62] | 13.3 | 13.0 | 1.45 | -0.41 |
+
+**Changes of W:**
+
+| change | median | median \|dW\| | \|dW\| > 2 kg m-2 | corr. with dAOT |
+|---|---|---|---|---|
+| free slope, CAMS AOT | +1.08 | 1.58 | 24 of 61 | +0.09 |
+| free slope, AERONET AOT | +0.70 | 1.06 | 25 of 61 | -0.09 |
+| AERONET AOT, fixed slope (section 14) | +0.11 | 0.39 | 13 of 61 | -0.63 |
+| AERONET AOT, free slope | 0.00 | 0.47 | 16 of 61 | -0.77 |
+
+Median ratio to AERONET per site, fixed -> free slope (CAMS AOT): Chesapeake_Bay 1.23 -> 1.50 (17 matchups), MVCO
+0.99 -> 1.41 (6), AAOT 1.30 -> 1.29 (18), RdP-EsNM 0.59 -> 0.87 (3), Bahia_Blanca 0.89 -> 0.99 (5). The largest
+single changes are at Chesapeake_Bay, MVCO and AAOT, up to +28 kg m-2 (MVCO 23.2 -> 51.0, AERONET 17.7); one
+Chesapeake_Bay matchup drops (20.0 -> 11.2, AERONET 7.5). AOT550 RMSD 0.0508-0.0509; the Rrs RMSD changes by less
+than 1e-5 sr-1 (709 nm as in section 14).
+
+**Reading:**
+
+- The free slope makes W worse: higher in the median (1.17 -> 1.30 against AERONET) and with more scatter (RMSD
+  10.1 -> 12.9). It helps where W was low (RdP-EsNM, Bahia_Blanca) and over-corrects the sites that were already
+  close (MVCO).
+- It does not remove the AOT sensitivity (r -0.77 against -0.63): the change of W with the AOT is not a missing
+  power-law tilt of the path term. It does not remove the trend either (slope 1.41-1.45, corr. with M unchanged).
+- Over 931-1060 nm, a tilt `lambda^-dn` of the path term and the surface line trade with the band depth: the extra
+  degree of freedom goes into W. The section 14 hypothesis is not supported in this form; if the path term is the
+  cause, it is not a spectral tilt.
+- `path_slope: free` stays off (no default changed).
+
+**Limits:**
+
+- hGRS does not write the fitted dn (nor k and the surface line) in its outputs: whether dn reaches its bounds is not
+  known. A diagnostic output of the water vapour fit parameters would be needed to go further.
+- Same limits as section 14 (550 nm AOT only, 35 of 61 matchups at two sites).
+
+**Next:**
+
+- Write the water vapour fit parameters (k, dn, s0, s1) to a diagnostic output, to see what the fit does at the
+  sites that move most.
+- The surface term with liquid-water absorption on top of the non-negative line, on the synthetic turbid cases
+  first (13.1), then on the station spectra.
