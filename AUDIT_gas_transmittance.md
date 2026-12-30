@@ -8,7 +8,8 @@ vapour fit (2026-12-23), section 9 validates the non-negative surface in hGRS (r
 checks the coupled water-vapour transmittances against SOS-ABS, section 11 the EnMAP band responses of the
 water vapour fit, section 12 compares the TCWV with CAMS and reviews the water vapour results critically
 (2026-12-28), and section 13 separates the air mass from the column with synthetic retrievals and tests the first
-guess of the fit, offline and in hGRS (run h15, 2026-12-29).
+guess of the fit, offline and in hGRS (run h15, 2026-12-29), and section 14 gives the water vapour fit the
+AERONET AOT instead of the CAMS one (run fixaot, 2026-12-30).
 
 Sources read:
 
@@ -1172,6 +1173,91 @@ against 10.0), so not without the non-negative surface.
 
 **Next:**
 
-- H15 confirmed in hGRS (13.3). Next: the fixed-AOT rerun.
+- H15 confirmed in hGRS (13.3). Next: the fixed-AOT rerun (done: section 14; the AOT is not the cause of the
+  trend).
 - For the trend: a surface term with liquid-water absorption on top of the non-negative line, tested on the
   synthetic turbid cases first, then on the station spectra.
+
+## 14. Fixed AOT: the water vapour fit with the AERONET AOT (2026-12-30)
+
+The water vapour fit runs before the aerosol retrieval, so its path term (shape of `R_path`, coupling `T_atm(W)`)
+is taken at the CAMS first-guess AOT, never at the retrieved one. The offline proxies of sections 8, 11 and 13 use
+the AERONET AOT. This run gives hGRS the AERONET AOT, to tell whether the CAMS AOT explains the trend of section 12
+(p3_rep_nonneg: slope 1.35 against CAMS, ratio falling with the air mass).
+
+**Method:** a new setting `aerosol: first_guess_aod550_table` (validation only, default null, products unchanged):
+a CSV (product, aod550) whose AOT550 replaces the CAMS first-guess AOT of the scenes it names. It sets the path
+term and the coupling of the water vapour fit and the start of the aerosol fit; the AOT is still retrieved, and the
+upper bound of the aerosol fit is raised to the AERONET value + 2 sigma of the CAMS prior where needed. Local hGRS
+branch `feature/wv-first-guess-scale` (bc09471 = b70f7c4 + `first_guess_scale` + this setting), gasabs 0.4.1,
+pinned worktrees. Table: AERONET AOT550 at the overpass (`aeronet_at_overpass.nc`), 105 products (one product with
+two sites, 0.187 and 0.199, averaged). Versions:
+
+- `fixaot_base`: p2_base (mean_tau, linear surface) with the table;
+- `fixaot_rep_nonneg`: p3_rep_nonneg (representative, non-negative surface) with the table.
+
+103 products per version, the same 3 errors as p2_base; the same 61 QC matchups. Files:
+`hgrs_validation/README_fixaot.txt`, `compare_fixaot/`.
+
+The AERONET AOT is close to CAMS in most matchups: AERONET - CAMS median -0.015 (p10 -0.108, p90 +0.046), more than
+0.05 apart in 23 of 61.
+
+**TCWV against AERONET and CAMS** (RMSD in kg m-2; slope: least squares of W against W_CAMS; last column:
+correlation of ln(W / W_CAMS) with the two-way air mass):
+
+| version | / AERONET, median [p25, p75] | RMSD to AERONET | / CAMS, median | RMSD to CAMS | slope | corr. with M |
+|---|---|---|---|---|---|---|
+| p2_base | 0.95 [0.76, 1.29] | 9.8 | 0.83 | 10.6 | 0.80 | +0.13 |
+| fixaot_base | 1.02 [0.81, 1.32] | 9.3 | 0.86 | 10.3 | 0.80 | +0.19 |
+| p3_rep_nonneg | 1.17 [0.89, 1.41] | 10.1 | 1.02 | 10.9 | 1.35 | -0.41 |
+| fixaot_rep_nonneg | 1.20 [0.96, 1.54] | 10.8 | 1.10 | 11.1 | 1.37 | -0.42 |
+
+**Change of W with the AERONET AOT, W(fixaot) - W(baseline):**
+
+| configuration | median | median \|dW\| | \|dW\| > 2 kg m-2 | corr. with dAOT |
+|---|---|---|---|---|
+| mean_tau, linear | 0.00 | 1.19 | 20 of 61 | +0.23 |
+| representative, non-negative | +0.11 | 0.39 | 13 of 61 | -0.63 |
+
+Largest changes, representative + non-negative (W in kg m-2):
+
+| site | first-guess AOT, CAMS -> AERONET | W, p3_rep_nonneg -> fixaot | AERONET |
+|---|---|---|---|
+| Banana_River | 0.37 -> 0.08 | 10.1 -> 24.7 | 15.9 |
+| Lake_Erie | 0.14 -> 0.08 | 41.6 -> 52.6 | 23.5 |
+| AAOT | 0.48 -> 0.34 | 39.2 -> 47.1 | 29.9 |
+| South_Greenbay | 0.29 -> 0.39 | 27.5 -> 20.7 | 23.5 |
+
+AOT550 RMSD 0.0526 -> 0.0537 (mean_tau), 0.0508 unchanged (representative). The Rrs RMSD changes by less than
+1e-5 sr-1, except at 709 nm: 0.00160 -> 0.00138 (mean_tau), 0.00147 -> 0.00141 (representative).
+
+**Reading:**
+
+- The CAMS AOT is not the cause of the trend: with the AERONET AOT, p3_rep_nonneg keeps its slope (1.35 -> 1.37)
+  and its correlation with the air mass (-0.41 -> -0.42). Together with section 13.1 (not the air mass in the
+  absorption model), what is left is the surface term (13.1 turbid cases) and the path term itself.
+- With the non-negative surface, W is little sensitive to the AOT in most matchups, but where the AOT changes much it
+  follows it: a lower AOT gives a higher W (r -0.63). In the largest cases the AERONET AOT moves W away from
+  AERONET (Banana_River, Lake_Erie, AAOT): a better AOT does not give a better W, and the RMSD rises from 10.1 to
+  10.8. A lower AOT gives a path reflectance of another spectral shape (more Rayleigh-like), and with `path_slope:
+  fixed` the fit can only scale it (k); the difference likely goes into W and the surface line. This points to the
+  shape of the path term, not to the AOT value. Not tested: `path_slope: free` (hGRS option of the non-negative surface, k R_path wl^-dn) with the AERONET AOT.
+- With the linear surface the median ratio moves from 0.95 to 1.02 and the RMSD drops from 9.8 to 9.3, but the
+  changes are as large as those of the first-guess scaling (13.3: 22 of 61 beyond 2 kg m-2) and little tied to the
+  AOT change (r +0.23). This is H15, the unconverged fit reacting to any change of its input, not a gain from the
+  AOT; it is no argument for the linear surface.
+- No default changed; the setting stays on a local branch, for validation.
+
+**Limits:**
+
+- The AERONET AOT is at 550 nm only: the aerosol model (CAMS-selected) and its spectral shape are unchanged.
+- 35 of 61 matchups at two sites (AAOT 18, Chesapeake_Bay 17); the largest changes are at sites with 1-4
+  matchups (Lake_Erie 1, Banana_River 4, South_Greenbay 2).
+- The AOT is still retrieved after the water vapour fit: the Rrs and AOT columns show the effect of a different
+  start of the aerosol fit and of the coupling factors, not of a fixed AOT.
+
+**Next:**
+
+- For the trend and the AOT sensitivity: the path term with `path_slope: free`, and a surface term with
+  liquid-water absorption on top of the non-negative line, on the synthetic turbid cases first, then on the
+  station spectra.
